@@ -124,6 +124,7 @@ export type EdgeEverRepository = {
   getEditableResourceContent(resourceId: string): Promise<ResourceContent>;
   saveEditableResourceContent(resourceId: string, content: string | Uint8Array, etag: string): Promise<{ resource: Resource; etag: string }>;
   listAssetShares(offset?: number, limit?: number): Promise<{ shares: ManagedAssetShare[]; nextOffset: number | null }>;
+  getAssetShare(shareId: string): Promise<{ share: AssetShare }>;
   createAssetShare(input: { resourceId?: string; folderId?: string }): Promise<{ share: AssetShare }>;
   updateAssetShare(shareId: string, input: { passwordProtected?: boolean; password?: string; slug?: string | null; expiresAt?: string | null }): Promise<{ share: AssetShare }>;
   revokeAssetShare(shareId: string): Promise<{ ok: true }>;
@@ -605,6 +606,10 @@ export const createWebRepository = (scope: string): EdgeEverRepository => {
   listAssetShares: async (offset, limit) => {
     if (isOffline()) throw new Error("Share management requires a connection.");
     return api.listAssetShares(offset, limit);
+  },
+  getAssetShare: async (shareId) => {
+    if (isOffline()) throw new Error("Share management requires a connection.");
+    return api.getAssetShare(shareId);
   },
   createAssetShare: async (input) => {
     if (isOffline()) throw new Error("Sharing requires a connection.");

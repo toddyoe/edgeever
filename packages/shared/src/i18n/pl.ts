@@ -3704,7 +3704,7 @@ export const pl = {
     memoManagementTitle: "Udostępnione notatki",
     notebookManagementTitle: "Udostępnione notatniki",
     notebookManagementEmpty: "Żadne notatniki nie są obecnie udostępniane.",
-    assetManagementTitle: "Udostępnione załączniki",
+    assetManagementTitle: "Udostępnianie załączników",
     assetManagementEmpty: "Nie ma jeszcze udostępnionych plików ani folderów.",
 
     managementTitle: "Zarządzanie udostępnianiem",
@@ -3749,6 +3749,8 @@ export const pl = {
     error: "Nie udało się zaktualizować udostępniania. Spróbuj ponownie.",
     passwordToggle: "Hasło dostępu",
     passwordLabel: "Hasło dostępu",
+    passwordReveal: "Pokaż hasło",
+    passwordHide: "Ukryj hasło",
     passwordCopy: "Kopiuj hasło",
     copyLinkAndPassword: "Kopiuj link i hasło",
     regeneratePassword: "Wygeneruj ponownie",
