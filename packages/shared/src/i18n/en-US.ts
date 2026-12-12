@@ -3524,7 +3524,7 @@ export const enUS = {
     memoManagementTitle: "Note shares",
     notebookManagementTitle: "Notebook shares",
     notebookManagementEmpty: "No notebooks are currently shared.",
-    assetManagementTitle: "Shared attachments",
+    assetManagementTitle: "Attachment sharing",
     assetManagementEmpty: "No shared files or folders yet.",
 
     managementTitle: "Share management",
@@ -3569,6 +3569,8 @@ export const enUS = {
     error: "Sharing could not be updated. Please try again.",
     passwordToggle: "Access password",
     passwordLabel: "Access password",
+    passwordReveal: "Show password",
+    passwordHide: "Hide password",
     passwordCopy: "Copy password",
     copyLinkAndPassword: "Copy link and password",
     regeneratePassword: "Regenerate",

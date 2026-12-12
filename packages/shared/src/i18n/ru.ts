@@ -3548,7 +3548,7 @@ export const ru = {
     memoManagementTitle: "Доступ к заметкам",
     notebookManagementTitle: "Доступ к блокнотам",
     notebookManagementEmpty: "Сейчас ни один блокнот не открыт по ссылке.",
-    assetManagementTitle: "Общие вложения",
+    assetManagementTitle: "Общий доступ к вложениям",
     assetManagementEmpty: "Общих файлов или папок пока нет.",
 
     managementTitle: "Управление доступом",
@@ -3593,6 +3593,8 @@ export const ru = {
     error: "Не удалось обновить доступ. Попробуйте снова.",
     passwordToggle: "Пароль доступа",
     passwordLabel: "Пароль доступа",
+    passwordReveal: "Показать пароль",
+    passwordHide: "Скрыть пароль",
     passwordCopy: "Копировать пароль",
     copyLinkAndPassword: "Копировать ссылку и пароль",
     regeneratePassword: "Сгенерировать заново",
