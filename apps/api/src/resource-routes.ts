@@ -250,12 +250,12 @@ export const registerResourceRoutes = (
     const rawMimeType = typeof declaredMimeType === "string" && declaredMimeType.trim()
       ? declaredMimeType.trim()
       : file.type;
-
+    const bytes = new Uint8Array(await file.arrayBuffer());
     const input = {
       memoId,
       filename,
-      mimeType: resolveResourceUploadMimeType(filename, rawMimeType),
-      bytes: new Uint8Array(await file.arrayBuffer()),
+      mimeType: resolveResourceUploadMimeType(filename, rawMimeType, bytes),
+      bytes,
       actor: getAuditActor(context),
       sourceModifiedAt: normalizeSourceModifiedAt(form.get("sourceModifiedAt")),
     };
