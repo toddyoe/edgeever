@@ -58,9 +58,11 @@ import type {
   InternalMemoShare,
   InternalNotebookShare,
   SharedWithMeSummary,
+  InternalAssetShare,
   SharedWithMeNotebook,
   SharedWithMeMemoSummary,
   SharedWithMeMemoDetail,
+  SharedWithMeAsset,
   PublicNotebookShare,
   NotebookSiteUpdate,
   NotebookSiteSearchResult,
@@ -601,6 +603,28 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       }),
     getSharedWithMeSummary: () =>
       request<SharedWithMeSummary>("/api/v1/shared-with-me/summary"),
+    listResourceInternalShares: (resourceId: string) =>
+      request<{ shares: InternalAssetShare[] }>(`/api/v1/resources/${encodeURIComponent(resourceId)}/internal-shares`),
+    createResourceInternalShare: (resourceId: string, input: { userId?: string; username?: string }) =>
+      request<{ share: InternalAssetShare }>(`/api/v1/resources/${encodeURIComponent(resourceId)}/internal-shares`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    revokeResourceInternalShare: (resourceId: string, userId: string) =>
+      request<{ ok: true }>(`/api/v1/resources/${encodeURIComponent(resourceId)}/internal-shares/${encodeURIComponent(userId)}`, {
+        method: "DELETE",
+      }),
+    listFolderInternalShares: (folderId: string) =>
+      request<{ shares: InternalAssetShare[] }>(`/api/v1/resource-folders/${encodeURIComponent(folderId)}/internal-shares`),
+    createFolderInternalShare: (folderId: string, input: { userId?: string; username?: string }) =>
+      request<{ share: InternalAssetShare }>(`/api/v1/resource-folders/${encodeURIComponent(folderId)}/internal-shares`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    revokeFolderInternalShare: (folderId: string, userId: string) =>
+      request<{ ok: true }>(`/api/v1/resource-folders/${encodeURIComponent(folderId)}/internal-shares/${encodeURIComponent(userId)}`, {
+        method: "DELETE",
+      }),
     listSharedWithMeNotebooks: () =>
       request<{ notebooks: SharedWithMeNotebook[] }>("/api/v1/shared-with-me/notebooks"),
     listSharedWithMeMemos: (input: { notebookId?: string | null; q?: string; limit?: number; cursor?: string | null } = {}) => {
@@ -611,6 +635,23 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       if (input.cursor) params.set("cursor", input.cursor);
       const query = params.toString();
       return request<{ memos: SharedWithMeMemoSummary[]; nextCursor: string | null }>(`/api/v1/shared-with-me/memos${query ? `?${query}` : ""}`);
+    },
+    listSharedWithMeAssets: () =>
+      request<{ assets: SharedWithMeAsset[] }>("/api/v1/shared-with-me/assets"),
+    listSharedWithMeAssetFolderItems: (folderId: string, options: {
+      category?: "image" | "document" | "other" | null;
+      query?: string | null;
+      cursor?: string | null;
+      limit?: number;
+    } = {}) => {
+      const search = new URLSearchParams();
+      if (options.category) search.set("category", options.category);
+      if (options.query?.trim()) search.set("query", options.query.trim());
+      if (options.cursor) search.set("cursor", options.cursor);
+      if (options.limit) search.set("limit", String(options.limit));
+      return request<ResourceFolderItemsResponse>(
+        `/api/v1/shared-with-me/asset-folders/${encodeURIComponent(folderId)}/items${search.size ? `?${search}` : ""}`,
+      );
     },
     getSharedWithMeMemo: (memoId: string) =>
       request<{ memo: SharedWithMeMemoDetail }>(`/api/v1/shared-with-me/memos/${encodeURIComponent(memoId)}`),
@@ -1641,6 +1682,7 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
     updateAssetShare: (shareId: string, input: {
       passwordProtected?: boolean;
       password?: string;
+      slug?: string | null;
       expiresAt?: string | null;
     }) => request<{ share: AssetShare }>(`/api/v1/asset-shares/${encodeURIComponent(shareId)}`, {
       method: "PATCH",
