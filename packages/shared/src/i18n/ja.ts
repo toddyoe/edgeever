@@ -520,6 +520,7 @@ export const ja = {
     copied: "コピーしました",
     refresh: "更新",
     githubRepository: "オープンソース",
+    retry: "再試行",
   },
   dialogs: {
     memoDelete: {

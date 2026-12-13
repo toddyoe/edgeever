@@ -669,7 +669,8 @@ export const de = {
     "saving": "Wird gespeichert",
     "copied": "Kopiert",
     "refresh": "Aktualisieren",
-    "githubRepository": "Open Source"
+    "githubRepository": "Open Source",
+    "retry": "Wiederholen"
   },
   "dialogs": {
     "memoDelete": {

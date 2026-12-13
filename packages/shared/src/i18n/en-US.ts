@@ -506,6 +506,7 @@ export const enUS = {
     copied: "Copied",
     refresh: "Refresh",
     githubRepository: "Open source",
+    retry: "Retry",
   },
   dialogs: {
     memoDelete: {

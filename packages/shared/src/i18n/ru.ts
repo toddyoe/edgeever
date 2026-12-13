@@ -531,6 +531,7 @@ export const ru = {
     copied: "Скопировано",
     refresh: "Обновить",
     githubRepository: "Открыть источник",
+    retry: "Повторить",
   },
   dialogs: {
     memoDelete: {
