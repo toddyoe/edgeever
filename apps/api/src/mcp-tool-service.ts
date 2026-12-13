@@ -659,6 +659,7 @@ export const callMcpTool = async (
         filename: getOptionalString(args.filename),
         byteSize: typeof args.byteSize === "number" ? args.byteSize : Number.NaN,
         label: getOptionalString(args.label),
+        folderId: getOptionalString(args.folderId),
       });
     }
     case "create_infographic_memo": {

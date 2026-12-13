@@ -17,6 +17,7 @@ import {
   Trash2,
   ReplaceAll,
   Paperclip,
+  FolderOpen,
   Pencil,
   Sparkles,
   Type,
@@ -81,8 +82,24 @@ import {
 } from "./editor/editor-mode-content";
 import { useEditorMarkdownMode } from "./editor/useEditorMarkdownMode";
 import { ActiveHeadingIndicator } from "./editor/active-heading-indicator";
-import { ImageUploadPlaceholderExtension } from "./editor/image-upload-placeholder";
-import { clearNodeSelectionAtDocumentEnd } from "@/lib/resource-insertion-target";
+import {
+  ImageUploadPlaceholderExtension,
+  addImageUploadPlaceholder,
+  createResourceUploadPlaceholder,
+  getImageUploadPlaceholderPosition,
+  removeImageUploadPlaceholder,
+  updateImageUploadPlaceholder,
+} from "./editor/image-upload-placeholder";
+import { registerImageUploadPreview, pruneImageUploadPreviews } from "./editor/image-upload-preview";
+import {
+  clampResourceInsertionTarget,
+  clearNodeSelectionAtDocumentEnd,
+  getResourceInsertionTarget,
+  mapResourceInsertionTarget,
+  shouldSelectInsertedResources,
+  type ResourceInsertionTarget,
+} from "@/lib/resource-insertion-target";
+import { insertUploadedResources } from "@/lib/resource-insertion";
 import {
   createSlashCommandExtension,
   type SlashCommandActions,
@@ -117,6 +134,7 @@ const ShareNoteImageDialog = lazy(() => import("./dialogs/ShareNoteImageDialog")
 const RevisionHistoryDialog = lazy(() => import("./dialogs/RevisionHistoryDialog").then((module) => ({ default: module.RevisionHistoryDialog })));
 
 const ShareMemoDialog = lazy(() => import("./dialogs/ShareMemoDialog").then((module) => ({ default: module.ShareMemoDialog })));
+const AssetPickerDialog = lazy(() => import("./assets/AssetPickerDialog").then((module) => ({ default: module.AssetPickerDialog })));
 const ConnectorPushDialog = lazy(() => import("./ConnectorPushDialog").then((module) => ({ default: module.ConnectorPushDialog })));
 import { ConnectorProviderIcon, formatConnectorProviderShortName } from "./settings/ConnectorProviderIcon";
 
@@ -168,6 +186,7 @@ import {
   type MemoSummary,
   type MemoEditSession,
   type TiptapDoc,
+  type ResourceListItem,
   createMemoLinkHref,
   extractDocHeadingAnchors,
   getAiDocumentFingerprint,
@@ -594,6 +613,7 @@ const RichEditorPane = ({
   const [noteLinkValidatingMemoId, setNoteLinkValidatingMemoId] = useState<string | null>(null);
   const [noteLinkPickerError, setNoteLinkPickerError] = useState<string | null>(null);
   const [noteLinkNotice, setNoteLinkNotice] = useState<string | null>(null);
+  const [assetPickerOpen, setAssetPickerOpen] = useState(false);
   const noteLinkNoticeTimerRef = useRef<number | null>(null);
   const showNoteLinkNotice = useCallback((message: string) => {
     setNoteLinkNotice(message);
@@ -856,6 +876,7 @@ const RichEditorPane = ({
   const mobileDraftTimerRef = useRef<number | null>(null);
   const mobileSaveTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const assetPickerTargetRef = useRef<ResourceInsertionTarget | null>(null);
   const openExternalLinkDialogRef = useRef<() => void>(() => undefined);
   const openMathFormulaRef = useRef<(kind?: "inline" | "block", range?: { from: number; to: number }) => void>(() => undefined);
   const mathClickRef = useRef<(node: { attrs: Record<string, unknown> }, pos: number, kind: "inline" | "block") => void>(() => undefined);
@@ -1231,6 +1252,86 @@ const RichEditorPane = ({
   );
   const currentNoteIdRef = useRef<string | null>(memo?.id ?? null);
   currentNoteIdRef.current = memo?.id ?? null;
+  const openAssetLibraryPicker = useCallback(() => {
+    const currentEditor = editorRef.current;
+    if (effectiveReadOnly || useMobilePlainTextEditor || !isEditorReady(currentEditor) || !currentEditor.isEditable) {
+      return;
+    }
+    assetPickerTargetRef.current = getResourceInsertionTarget(currentEditor.state.selection);
+    setAssetPickerOpen(true);
+  }, [effectiveReadOnly, useMobilePlainTextEditor]);
+
+  const insertLibraryResources = useCallback(async (resources: ResourceListItem[]) => {
+    const activeEditor = editorRef.current;
+    const activeMemoId = memoRef.current?.id;
+    if (!activeMemoId || !isEditorReady(activeEditor) || !activeEditor.isEditable || resources.length === 0) {
+      throw new Error("The note changed before the attachment could be inserted");
+    }
+
+    const content = resources.map((resource) => {
+      const filename = resource.filename || resource.id;
+      if (resource.kind === "image") {
+        return {
+          type: "image",
+          attrs: {
+            src: resource.url,
+            alt: filename,
+            title: filename,
+            width: NEW_IMAGE_WIDTH_PERCENT,
+          },
+        };
+      }
+      if (isPdfAttachment(resource.mimeType, filename)) {
+        return {
+          type: "paragraph",
+          content: [{
+            type: "edgeeverPdfAttachment",
+            attrs: {
+              url: resource.url,
+              label: t("editor.attachmentLabel", { filename }),
+              filename,
+              mimeType: resource.mimeType || "application/pdf",
+              byteSize: resource.byteSize,
+              displayMode: "compact",
+            },
+          }],
+        };
+      }
+      return {
+        type: "paragraph",
+        content: [{
+          type: "edgeeverFileAttachment",
+          attrs: {
+            url: resource.url,
+            label: t("editor.attachmentLabel", { filename }),
+            filename,
+            mimeType: resource.mimeType || "application/octet-stream",
+            byteSize: resource.byteSize,
+          },
+        }],
+      };
+    });
+
+    const insertionTarget = clampResourceInsertionTarget(
+      assetPickerTargetRef.current ?? getResourceInsertionTarget(activeEditor.state.selection),
+      activeEditor.state.doc.content.size,
+    );
+    const inserted = activeEditor.chain()
+      .focus()
+      .command(insertUploadedResources(insertionTarget, content, true))
+      .run();
+    if (!inserted) throw new Error("The attachment could not be inserted into the note");
+    if (!getWritableEditorMemoFields(
+      memoFieldsRef.current,
+      activeMemoId,
+      hydratedMemoIdRef.current,
+      hydratingRef.current,
+    )) {
+      throw new Error("The attachment was inserted before the note finished loading");
+    }
+    await persistResourceInsertionDraftRef.current();
+    if (!hasUnsavedChangesRef.current) markDirtyStatus();
+  }, [markDirtyStatus, t]);
   const pluginEmbedExtension = useMemo(() => createPluginEmbedExtension(pluginHost), [pluginHost]);
   const videoEmbedExtension = useMemo(
     () => createVideoEmbedExtension({ resolveShortUrl: (url) => api.resolveVideoShortUrl(url) }),
@@ -3617,9 +3718,6 @@ const RichEditorPane = ({
         const stagedUrl = new URL(target.url);
         const stagedId = decodeURIComponent(stagedUrl.hostname || stagedUrl.pathname.replace(/^\//, ""));
         if (stagedId) await window.edgeeverDesktop.removeStagedResource(stagedId);
-      } else if (target.resourceId && !target.resourceId.startsWith("local_resource_")) {
-        await repository.deleteResource(target.resourceId);
-        await queryClient.invalidateQueries({ queryKey: ["resources"] });
       }
       if (target.kind === "image") {
         target.deleteNode();
@@ -3630,7 +3728,7 @@ const RichEditorPane = ({
     } catch (error) {
       failResourceAction(error instanceof Error ? error.message : getResourceActionFailure(target));
     }
-  }, [completeResourceAction, failResourceAction, getResourceActionFailure, queryClient, removeAttachmentLink, repository, resourceActionPending, resourceDialog, startResourceAction]);
+  }, [completeResourceAction, failResourceAction, getResourceActionFailure, removeAttachmentLink, resourceActionPending, resourceDialog, startResourceAction]);
 
   const clearMobileEditorTimers = useCallback(() => {
     if (mobileDraftTimerRef.current !== null) {
@@ -4534,6 +4632,19 @@ const RichEditorPane = ({
                 <Paperclip className="h-4 w-4" />
               </Button>
             )}
+            {mobileEditingActive && !readOnly && !useMobilePlainTextEditor && (
+              <Button
+                className="sm:hidden"
+                size="icon"
+                variant="ghost"
+                title={t("editorToolbar.attachmentLibrary")}
+                aria-label={t("editorToolbar.attachmentLibrary")}
+                disabled={mobileDoneDisabled || effectiveReadOnly}
+                onClick={openAssetLibraryPicker}
+              >
+                <FolderOpen className="h-4 w-4" />
+              </Button>
+            )}
             {mobileEditingActive && !readOnly && (
               <Button
                 className="sm:hidden"
@@ -4835,6 +4946,7 @@ const RichEditorPane = ({
             onMarkdownModeChange={handleMarkdownModeChange}
             markdownModeShortcut={shortcutSettings.toggleEditorMode}
             onPickAttachment={() => fileInputRef.current?.click()}
+            onPickAttachmentLibrary={openAssetLibraryPicker}
             onPickExternalLink={openExternalLinkDialog}
             externalLinkActive={externalLinkActive}
             onPickNoteLink={() => {
@@ -5311,6 +5423,19 @@ const RichEditorPane = ({
       {shareOpen && (
         <Suspense fallback={<DeferredToolLoading />}>
           <ShareMemoDialog memoId={memo.id} open={shareOpen} onOpenChange={setShareOpen} />
+        </Suspense>
+      )}
+      {assetPickerOpen && (
+        <Suspense fallback={<DeferredToolLoading />}>
+          <AssetPickerDialog
+            open
+            repository={repository}
+            onOpenChange={(open) => {
+              setAssetPickerOpen(open);
+              if (!open) assetPickerTargetRef.current = null;
+            }}
+            onSelect={insertLibraryResources}
+          />
         </Suspense>
       )}
       {connectorPushOpen && (

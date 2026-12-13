@@ -1,6 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 import { E2E_STORAGE_STATE_PATH } from "./tests/e2e/global-setup";
 
+const chromiumExecutablePath = process.env.EDGE_EVER_E2E_CHROMIUM_EXECUTABLE?.trim();
+
 export default defineConfig({
   testDir: "./tests/e2e",
   globalSetup: "./tests/e2e/global-setup.ts",
@@ -20,7 +22,10 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(chromiumExecutablePath ? { launchOptions: { executablePath: chromiumExecutablePath } } : {}),
+      },
     },
     {
       name: "webkit",

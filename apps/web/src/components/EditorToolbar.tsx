@@ -20,6 +20,7 @@ import {
   ChartNoAxesCombined,
   Minus,
   Paperclip,
+  FolderOpen,
   Link,
   Link2,
   Sigma,
@@ -188,6 +189,7 @@ export const EditorToolbar = ({
   onMarkdownModeChange,
   markdownModeShortcut,
   onPickAttachment,
+  onPickAttachmentLibrary,
   onPickExternalLink,
   onPickNoteLink,
   onPickMathFormula,
@@ -204,6 +206,7 @@ export const EditorToolbar = ({
   onMarkdownModeChange?: () => void;
   markdownModeShortcut?: ShortcutBinding;
   onPickAttachment?: () => void;
+  onPickAttachmentLibrary?: () => void;
   /** Insert or edit an external hyperlink (not a note reference). */
   onPickExternalLink?: () => void;
   onPickNoteLink?: () => void;
@@ -379,6 +382,18 @@ export const EditorToolbar = ({
                 onClick={onPickAttachment}
               >
                 <Paperclip className="h-4 w-4" />
+              </EditorToolbarButton>
+              <MemoEditorToolbarDivider className="hidden sm:block" />
+            </>
+          )}
+          {onPickAttachmentLibrary && (
+            <>
+              <EditorToolbarButton
+                title={t("editorToolbar.attachmentLibrary")}
+                disabled={readOnly}
+                onClick={onPickAttachmentLibrary}
+              >
+                <FolderOpen className="h-4 w-4" />
               </EditorToolbarButton>
               <MemoEditorToolbarDivider className="hidden sm:block" />
             </>

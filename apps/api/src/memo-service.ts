@@ -23,7 +23,6 @@ import {
   SUSPICIOUS_MEMO_OVERWRITE_ERROR,
   SUSPICIOUS_MEMO_OVERWRITE_MESSAGE,
   isMemoEditBindingValid,
-  listTableAttachmentResourceIds,
   normalizeTags,
   getTablePageField,
   MemoCreateSchema,
@@ -48,6 +47,7 @@ import { isTableMigrationPausedError } from "./database-errors";
 import { clampNumber, createId, isoNow, parseJsonArray } from "./entity-utils";
 import { notebookExists, workspaceInboxId } from "./notebook-service";
 import { softDeleteMemoStatements } from "./memo-trash-statements";
+import { buildMemoResourceReferenceStatements } from "./resource-reference-service";
 import { sha256 } from "./hash-utils";
 import { getRequiredString } from "./mcp-json-rpc";
 import {
@@ -65,7 +65,6 @@ import {
   createMemoRevisionStatement as createMemoRevisionStatementService,
   shouldSnapshotMemoRevision as shouldSnapshotMemoRevisionService,
 } from "./memo-revision-service";
-import { deleteStoredObjects } from "./object-storage";
 import { getAuditActor, getWorkspaceId } from "./request-auth";
 import {
   assertNotebookAccess,
@@ -296,8 +295,16 @@ export const searchMemoSummaries = async (
   if (options.hasResources !== null && options.hasResources !== undefined) {
     filters.push(
       options.hasResources
-        ? "EXISTS (SELECT 1 FROM resources r WHERE r.memo_id = m.id AND r.is_deleted = 0)"
-        : "NOT EXISTS (SELECT 1 FROM resources r WHERE r.memo_id = m.id AND r.is_deleted = 0)"
+        ? `EXISTS (
+             SELECT 1 FROM memo_resource_references ref
+             INNER JOIN resources r ON r.id = ref.resource_id AND r.is_deleted = 0
+             WHERE ref.memo_id = m.id
+           )`
+        : `NOT EXISTS (
+             SELECT 1 FROM memo_resource_references ref
+             INNER JOIN resources r ON r.id = ref.resource_id AND r.is_deleted = 0
+             WHERE ref.memo_id = m.id
+           )`
     );
   }
 
@@ -741,22 +748,8 @@ export const deleteMemosRecord = async (
   const statements: PreparedStatementAdapter[] = [];
 
   if (permanent) {
-    const resourceRows = await db
-      .prepare(
-        `SELECT object_key, storage_config_id
-         FROM resources
-         WHERE memo_id IN (${placeholders})`
-      )
-      .bind(...uniqueMemoIds)
-      .all<{ object_key: string; storage_config_id: string }>();
-
-    if (resourceRows.results.length > 0) {
-      await deleteStoredObjects(env, resourceRows.results);
-    }
-
     statements.push(
       ...await dropSavedIndexesForMemos(db, `m.workspace_id = ? AND m.is_deleted = 1 AND m.id IN (${placeholders})`, [workspaceId, ...uniqueMemoIds]),
-      db.prepare(`DELETE FROM resources WHERE memo_id IN (${placeholders})`).bind(...uniqueMemoIds),
       db.prepare(`DELETE FROM memo_revisions WHERE memo_id IN (${placeholders})`).bind(...uniqueMemoIds),
       db.prepare(`DELETE FROM memo_contents WHERE memo_id IN (${placeholders})`).bind(...uniqueMemoIds),
       db.prepare(`DELETE FROM memos WHERE workspace_id = ? AND is_deleted = 1 AND id IN (${placeholders})`).bind(workspaceId, ...uniqueMemoIds)
@@ -893,13 +886,6 @@ export const restoreMemosRecord = async (
            WHERE id = ? AND workspace_id = ? AND is_deleted = 1`
         )
         .bind(restoreNotebookId, now, row.id, workspaceId),
-      db
-        .prepare(
-          `UPDATE resources
-           SET is_deleted = 0, deleted_at = NULL, updated_at = ?
-           WHERE memo_id = ? AND is_deleted = 1`
-        )
-        .bind(now, row.id),
       upsertMemoSearchDocumentStatement(db, row.id, row.title, row.content_text, tags.join(" ")),
       auditStatement(db, actor.actorType, actor.actorId, "memo.restore", "memo", row.id, {
         fromNotebookId: row.notebook_id,
@@ -948,23 +934,9 @@ export const emptyTrashMemosRecord = async (
     return 0;
   }
 
-  const resourceRows = await db
-    .prepare(
-      `SELECT r.object_key, r.storage_config_id
-       FROM resources r
-       INNER JOIN memos m ON m.id = r.memo_id
-       WHERE m.workspace_id = ? AND m.is_deleted = 1`
-    )
-    .bind(workspaceId).all<{ object_key: string; storage_config_id: string }>();
-
-  if (resourceRows.results.length > 0) {
-    await deleteStoredObjects(env, resourceRows.results);
-  }
-
   await db.batch([
     ...await dropSavedIndexesForMemos(db, `m.workspace_id = ? AND m.is_deleted = 1`, [workspaceId]),
     db.prepare(`UPDATE resources SET original_memo_id = NULL WHERE original_memo_id IN (SELECT id FROM memos WHERE workspace_id = ? AND is_deleted = 1)`).bind(workspaceId),
-    db.prepare(`DELETE FROM resources WHERE memo_id IN (SELECT id FROM memos WHERE workspace_id = ? AND is_deleted = 1)`).bind(workspaceId),
     db.prepare(`DELETE FROM memo_revisions WHERE memo_id IN (SELECT id FROM memos WHERE workspace_id = ? AND is_deleted = 1)`).bind(workspaceId),
     db.prepare(`DELETE FROM memo_contents WHERE memo_id IN (SELECT id FROM memos WHERE workspace_id = ? AND is_deleted = 1)`).bind(workspaceId),
     db.prepare(`DELETE FROM memos WHERE workspace_id = ? AND is_deleted = 1`).bind(workspaceId),
@@ -1166,15 +1138,7 @@ export const mergeMemosRecord = async (
       .bind(now, newMemoId, now, now, workspaceId, ...uniqueMemoIds),
     db.prepare(`DELETE FROM memo_shares WHERE workspace_id = ? AND memo_id IN (${placeholders})`).bind(workspaceId, ...uniqueMemoIds),
     deleteMemoSearchDocumentsStatement(db, uniqueMemoIds),
-    db
-      .prepare(
-        `UPDATE resources
-         SET original_memo_id = COALESCE(original_memo_id, memo_id),
-             memo_id = ?,
-             updated_at = ?
-         WHERE memo_id IN (${placeholders})`
-      )
-      .bind(newMemoId, now, ...uniqueMemoIds),
+    ...buildMemoResourceReferenceStatements(db, newMemoId, contentJson, mergedMarkdown, now),
     auditStatement(db, actor.actorType, actor.actorId, "memo.merge", "memo", newMemoId, {
       sourceMemoIds: uniqueMemoIds,
     }),
@@ -1269,6 +1233,10 @@ export const createMemoRecord = retryAtTableCutover(async (
     auditStatement(db, actor.actorType, actor.actorId, "memo.create", "memo", id, {
       notebookId: input.notebookId,
     }),
+    // Rebuild content-derived references first. An explicit pending-resource
+    // binding then inserts its resource and reference after this delete, so a
+    // resource bound by id is not lost when its URL is absent from the body.
+    ...buildMemoResourceReferenceStatements(db, id, contentJson, contentMarkdown, createdAt),
     ...(after?.(id) ?? []),
   ]);
 
@@ -1737,7 +1705,13 @@ export const updateMemoRecord = retryAtTableCutover(async (
     && input.updatedAt === undefined;
 
   if (unchanged) {
-    if (commit) await db.batch([...commit.before, ...commit.after(id)]);
+    if (commit) {
+      await db.batch([
+        ...commit.before,
+        ...buildMemoResourceReferenceStatements(db, id, contentJson, contentMarkdown, updatedAt),
+        ...commit.after(id),
+      ]);
+    }
     return { memo: mapMemoDetail(current) };
   }
 
@@ -1755,17 +1729,6 @@ export const updateMemoRecord = retryAtTableCutover(async (
     ? [createMemoRevisionStatementService(db, historySource, actorLabel, updatedAt)]
     : [];
 
-  // Shared revisions can still reference a removed attachment after the current row changes.
-  const removedAttachmentIds = !activeTable && current.shared_table_revision == null && currentTable && nextTable
-    ? [...listTableAttachmentResourceIds(currentTable)].filter((resourceId) => !listTableAttachmentResourceIds(nextTable).has(resourceId))
-    : [];
-  const releasedResources = removedAttachmentIds.length
-    ? await db.prepare(
-      `SELECT id, object_key, storage_config_id
-       FROM resources
-       WHERE memo_id = ? AND is_deleted = 0 AND id IN (${removedAttachmentIds.map(() => "?").join(", ")})`,
-    ).bind(id, ...removedAttachmentIds).all<ReleasedTableResource & { object_key: string; storage_config_id: string }>()
-    : { results: [] };
   const releasedWhiteboardRows = hasDocumentUpdate && nextWhiteboard
     ? await collectReleasedWhiteboardResources(
       db,
@@ -1776,14 +1739,7 @@ export const updateMemoRecord = retryAtTableCutover(async (
       revisionStatements.length > 0,
     )
     : [];
-  const releasedResourceRows = [
-    ...(releasedResources.results ?? []).map((row) => ({
-      id: row.id,
-      objectKey: row.object_key,
-      storageConfigId: row.storage_config_id,
-    })),
-    ...releasedWhiteboardRows,
-  ];
+  const releasedResourceRows = releasedWhiteboardRows;
   const releaseResourceStatements = releasedResourceRows.map((resource) => db.prepare(
     `UPDATE resources SET is_deleted = 1, deleted_at = ?, updated_at = ? WHERE id = ? AND memo_id = ? AND is_deleted = 0`,
   ).bind(updatedAt, updatedAt, resource.id, id));
@@ -1844,6 +1800,9 @@ export const updateMemoRecord = retryAtTableCutover(async (
       learning: { version: 1, workspaceId, fromNotebookId: current.notebook_id, toNotebookId: notebookId,
         beforeTags: JSON.parse(current.tags_json), afterTags: tags },
     }),
+    // Pending uploads are inserted by `after`; keep their explicit references
+    // instead of letting the content-derived rebuild delete them afterwards.
+    ...buildMemoResourceReferenceStatements(db, id, contentJson, contentMarkdown, updatedAt),
     ...(commit?.after(id) ?? []),
   ];
   if (currentTable && !commit?.fromRowPage) {
