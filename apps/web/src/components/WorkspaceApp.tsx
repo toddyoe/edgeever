@@ -3982,7 +3982,12 @@ export const WorkspaceApp = ({
                   ) : rightView === "plugins" ? (
                     <PluginMarketplacePane host={pluginHost} onClose={handleClosePluginMarketplace} onOpenExecutionCenter={handleOpenExecutionCenter} />
                   ) : rightView === "assets" ? (
-                    <AssetsPane onClose={handleCloseAssets} repository={repository} onOpenExecutionCenter={handleOpenExecutionCenter} />
+                    <AssetsPane
+                      onClose={handleCloseAssets}
+                      repository={repository}
+                      onOpenExecutionCenter={handleOpenExecutionCenter}
+                      noteProse={noteProse}
+                    />
                   ) : rightView === "tags" ? (
                     <TagsPane onClose={handleCloseAssets} onSelectTag={handleSelectTag} repository={repository} onOpenExecutionCenter={handleOpenExecutionCenter} />
                   ) : rightView === "templates" ? (
