@@ -3987,6 +3987,7 @@ export const WorkspaceApp = ({
                       repository={repository}
                       onOpenExecutionCenter={handleOpenExecutionCenter}
                       noteProse={noteProse}
+                      onOpenMemo={handleOpenPluginNote}
                     />
                   ) : rightView === "tags" ? (
                     <TagsPane onClose={handleCloseAssets} onSelectTag={handleSelectTag} repository={repository} onOpenExecutionCenter={handleOpenExecutionCenter} />
