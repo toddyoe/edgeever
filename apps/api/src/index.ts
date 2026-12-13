@@ -695,7 +695,7 @@ app.notFound((c) =>
 
 app.onError((error, c) => {
   if (error instanceof AppError) {
-    return apiError(c, error.code, error.message, error.status);
+    return apiError(c, error.code, error.message, error.status, error.details);
   }
 
   const requestError = httpExceptionError(c, error);
