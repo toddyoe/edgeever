@@ -2,6 +2,7 @@ import { automaticPosterThumbnails } from "./poster-thumbnails.ts";
 import { pdfjsWasmAssets } from "./pdfjs-wasm.ts";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { isPublicAssetShareApiPath } from "@edgeever/shared/asset-share-paths";
 import { resolveDeploymentBuildMetadata } from "@edgeever/shared/deployment-metadata";
 import { POSTER_RENDER_EVENTS_PATH } from "@edgeever/shared/poster-render-events";
 import { execSync } from "node:child_process";
@@ -185,6 +186,14 @@ export default defineConfig({
       "/api": {
         target: "http://127.0.0.1:8787",
         changeOrigin: true,
+      },
+      "^/share/asset/": {
+        target: "http://127.0.0.1:8787",
+        changeOrigin: true,
+        bypass(request) {
+          const pathname = new URL(request.url ?? "", "http://localhost").pathname;
+          if (!isPublicAssetShareApiPath(pathname)) return "/index.html";
+        },
       },
       "/mcp": {
         target: "http://127.0.0.1:8787",

@@ -6,6 +6,7 @@ import { readSharedMemoMarkdown } from "./table-memo-storage";
 import { isEdgeEverAppPath } from "./app-paths";
 import { isDatabaseDailyQuotaError, isTableMigrationPausedError } from "./database-errors";
 import {
+  isPublicAssetShareApiPath,
   TABLE_ENGINE_SCHEMA_VERSION,
   TABLE_SUPPORTED_CAPABILITIES,
   TABLE_VIEW_SUPPORTED_LAYOUTS,
@@ -643,19 +644,33 @@ const worker = {
         );
         if (page) return page;
       }
-      return env.ASSETS.fetch(request);
-    }
-    if (!isEdgeEverAppPath(pathname) && pathname !== "/__scheduled") {
-      return env.ASSETS.fetch(request);
-    }
-    return fetchEdgeEverApp(request, {
-      ...env,
-      ...(env.POSTER_RENDER_EVENTS && createCloudflarePosterRenderEvents(env.POSTER_RENDER_EVENTS)),
-      storage: createCloudflareStorageAdapter(env),
-      deploymentVersionCreatedAt: env.CF_VERSION_METADATA?.timestamp,
-      // workerd's default Internet egress checks resolved addresses against its public-only network policy.
-      publicNetworkFetch: (url, init) => fetch(url, init),
-    }, ctx);
+      // `/share/*` runs the worker first. Unknown share paths still fall through
+      // to the asset shell so a typo does not become a JSON 404.
+      if (pathname.startsWith("/share/") && !isPublicAssetShareApiPath(pathname)) {
+        if (isPublicMemoSharePagePath(pathname)) {
+          const page = await renderPublicMemoSharePage(
+            request,
+            createCloudflareStorageAdapter(env).db,
+            loadAppShell,
+            readSharedMemoMarkdown,
+            sharePageOptions,
+          );
+          if (page) return page;
+        }
+        return env.ASSETS.fetch(request);
+      }
+      if (!isEdgeEverAppPath(pathname) && pathname !== "/__scheduled") {
+        return env.ASSETS.fetch(request);
+      }
+      return fetchEdgeEverApp(request, {
+        ...env,
+        ...(env.POSTER_RENDER_EVENTS && createCloudflarePosterRenderEvents(env.POSTER_RENDER_EVENTS)),
+        storage: createCloudflareStorageAdapter(env),
+        deploymentVersionCreatedAt: env.CF_VERSION_METADATA?.timestamp,
+        // workerd's default Internet egress checks resolved addresses against its public-only network policy.
+        publicNetworkFetch: (url, init) => fetch(url, init),
+      }, ctx);
+    });
   },
   async scheduled(controller: ScheduledController, env: WorkerBindings, ctx: ExecutionContext) {
     const runtimeEnv = {

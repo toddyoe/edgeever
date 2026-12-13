@@ -288,6 +288,7 @@ export const createLocalResource = async (scope: string, memoId: string, file: F
   const sourceModifiedAt = readFileSourceModifiedAt(file);
   const resource: ResourceListItem = {
     id,
+    publicCode: "",
     workspaceId: scope,
     folderId: "",
     memoId,
