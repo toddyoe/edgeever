@@ -9,6 +9,7 @@ import { isDatabaseDailyQuotaError, isTableMigrationPausedError } from "./databa
 import {
   createExcerpt,
   docToText,
+  isPublicAssetShareApiPath,
   markdownToDoc,
   normalizeTags,
   parseTableDocument,
@@ -582,7 +583,7 @@ const worker = {
       }
       // `/share/*` runs the worker first. Unknown share paths still fall through
       // to the asset shell so a typo does not become a JSON 404.
-      if (pathname.startsWith("/share/")) {
+      if (pathname.startsWith("/share/") && !isPublicAssetShareApiPath(pathname)) {
         if (isPublicMemoSharePagePath(pathname)) {
           const page = await renderPublicMemoSharePage(
             request,
