@@ -249,6 +249,7 @@ const RichEditorPane = ({
     queryClient,
     t,
     effectiveReadOnly: prefs.effectiveReadOnly,
+    useMobilePlainTextEditor: prefs.useMobilePlainTextEditor,
     editorInstanceMemoKey,
     chooseImgBedFailure: imgBed.chooseFailure,
     markDirtyStatus: saveStatus.markDirtyStatus,
@@ -809,6 +810,7 @@ const RichEditorPane = ({
           onMobileBack={mobilePlain.handleMobileBack}
           onMobileDone={mobilePlain.handleMobileDone}
           onInsertResourceFiles={upload.insertResourceFiles}
+          onOpenAssetLibraryPicker={upload.openAssetLibraryPicker}
           onToggleVoiceRecording={resourceHandlers.handleToggleVoiceRecording}
           onCreatePoster={onCreatePoster ? () => {
             const selection = editor?.state.selection;
@@ -967,6 +969,9 @@ const RichEditorPane = ({
             setHistoryOpen(false);
           }}
           imgBedFailureDialog={imgBed.failureDialog}
+          assetLibraryOpen={upload.assetLibraryOpen}
+          onAssetLibraryOpenChange={upload.setAssetLibraryOpen}
+          onSelectAssetLibraryResources={upload.insertLibraryResources}
           shareOpen={docActions.shareOpen}
           onShareOpenChange={docActions.setShareOpen}
           connectorPushOpen={shortcuts.connectorPushOpen}

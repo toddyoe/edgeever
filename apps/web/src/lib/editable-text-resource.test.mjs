@@ -67,7 +67,7 @@ describe("editable text resource", () => {
   });
 
   test("enforces the size limit while decoding", () => {
-    expect(MAX_EDITABLE_TEXT_BYTES).toBe(20 * 1024 * 1024);
+    expect(MAX_EDITABLE_TEXT_BYTES).toBe(64 * 1024 * 1024);
     expect(() => decodeEditableText(new Uint8Array(MAX_EDITABLE_TEXT_BYTES + 1), "large.txt")).toThrow(
       EditableTextError,
     );

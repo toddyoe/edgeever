@@ -51,6 +51,7 @@ import { posterRenderEventsApp } from "./poster-render-events-route";
 import {
   restoreJsonMemos as restoreJsonMemosService,
   restoreJsonNotebooks as restoreJsonNotebooksService,
+  restoreJsonResourceFolders as restoreJsonResourceFoldersService,
 } from "./backup-service";
 import { sha256, sha256Bytes } from "./hash-utils";
 import { PUBLIC_PAGE_HEADERS } from "@edgeever/shared/public-page-headers";
@@ -93,6 +94,8 @@ import { registerPluginCapabilityRoutes } from "./plugin-capability-routes";
 import { registerCompanionRoutes } from "./companion-routes";
 import { registerAiPromptRoutes } from "./ai-prompt-routes";
 import { registerResourceRoutes } from "./resource-routes";
+import { registerAssetLibraryRoutes } from "./asset-library-routes";
+import { registerAssetShareRoutes } from "./asset-share-routes";
 import { registerPublicPublishImageRoutes, registerPublishImageRoutes } from "./publish-image-routes";
 import {
   abortResourceUpload,
@@ -479,6 +482,7 @@ registerScheduledTaskRoutes(app);
 registerConnectorRoutes(app, { isDemoMode: (...args) => isDemoMode(...args) });
 registerWorkspaceExtensionRoutes(app, { isDemoMode: (...args) => isDemoMode(...args) });
 registerMemoShareRoutes(app, { isDemoMode: (...args) => isDemoMode(...args) });
+registerAssetShareRoutes(app);
 registerInternalShareRoutes(app);
 registerNotebookShareRoutes(app, { isDemoMode: (...args) => isDemoMode(...args) });
 registerTableFormRoutes(app, { isDemoMode: (...args) => isDemoMode(...args) });
@@ -512,6 +516,7 @@ registerBackupRoutes(app, {
   mapMemoDetail: (...args) => mapMemoDetail(...args),
   restoreJsonMemos: restoreJsonMemosService,
   restoreJsonNotebooks: restoreJsonNotebooksService,
+  restoreJsonResourceFolders: restoreJsonResourceFoldersService,
   sha256Bytes,
   initiateResourceRestoreUpload: (...args) => initiateResourceRestoreUpload(...args),
 });
@@ -523,6 +528,12 @@ registerMcpRoutes(app, {
 
 
 registerPublishImageRoutes(app, { isDemoMode: (...args) => isDemoMode(...args) });
+registerAssetLibraryRoutes(app, {
+  clampNumber: (...args) => clampNumber(...args),
+  createAttachmentResource: (...args) => createAttachmentResource(...args),
+  createImageResource: (...args) => createImageResource(...args),
+  initiateResourceUpload: (...args) => initiateResourceUpload(...args),
+});
 registerResourceRoutes(app, {
   clampNumber: (...args) => clampNumber(...args),
   createAttachmentResource: (...args) => createAttachmentResource(...args),

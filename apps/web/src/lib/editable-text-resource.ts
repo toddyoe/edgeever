@@ -1,4 +1,4 @@
-export const MAX_EDITABLE_TEXT_BYTES = 20 * 1024 * 1024;
+export const MAX_EDITABLE_TEXT_BYTES = 64 * 1024 * 1024;
 
 const TEXT_APPLICATION_MIME_TYPES = new Set([
   "application/json",

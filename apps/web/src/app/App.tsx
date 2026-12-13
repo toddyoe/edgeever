@@ -59,6 +59,7 @@ export function warmWebWorkspace(client: QueryClient) {
 }
 
 const PublicNotebookSharePage = lazy(() => import("@/components/PublicNotebookSharePage").then(module => ({ default: module.PublicNotebookSharePage })));
+const PublicAssetSharePage = lazy(() => import("@/components/PublicAssetSharePage").then(module => ({ default: module.PublicAssetSharePage })));
 const PublicSharePage = lazy(() => import("@/components/PublicSharePage").then((module) => ({ default: module.PublicSharePage })));
 const PublicTableFormPage = lazy(() => import("@/components/PublicTableFormPage").then((module) => ({ default: module.PublicTableFormPage })));
 const NoteWindowApp = lazy(() => import("@/components/NoteWindowApp").then((module) => ({ default: module.NoteWindowApp })));
@@ -503,29 +504,30 @@ export const App = () => {
 
   return (
     <TooltipProvider delayDuration={0} skipDelayDuration={0}>
-      <Routes>
-        <Route path="/share/notebook/:token/:memoId?" element={<Suspense fallback={<AuthLoadingScreen />}><PublicNotebookSharePage /></Suspense>} />
-        <Route path="/s/:slug/:memoId?" element={<Suspense fallback={<AuthLoadingScreen />}><PublicNotebookSharePage /></Suspense>} />
-          <Route path="/share/note/:token/raw" element={<Suspense fallback={<AuthLoadingScreen />}><PublicSharePage rawContent /></Suspense>} />
-          <Route path="/share/note/:token" element={<Suspense fallback={<AuthLoadingScreen />}><PublicSharePage /></Suspense>} />
-          <Route path="/share/:token/raw" element={<Suspense fallback={<AuthLoadingScreen />}><PublicSharePage rawContent /></Suspense>} />
-        <Route path="/share/:token" element={<Suspense fallback={<AuthLoadingScreen />}><PublicSharePage /></Suspense>} />
-        <Route path="/form/:token" element={<Suspense fallback={<AuthLoadingScreen />}><PublicTableFormPage /></Suspense>} />
-        <Route path={EVERNOTE_MIGRATION_PATH} element={<EvernoteMigrationRoute />} />
-        <Route path="/" element={<AuthenticatedWorkspace />} />
-        <Route path="/notes/:memoId" element={<AuthenticatedWorkspace />} />
-        <Route path="/settings" element={<AuthenticatedWorkspace />} />
-        <Route path="/oauth/authorize" element={<AuthenticatedWorkspace oauthAuthorize />} />
-        <Route path="/notebooks/:notebookId/site" element={<AuthenticatedWorkspace siteManagement />} />
-        <Route path="/plugins" element={<AuthenticatedWorkspace />} />
-        <Route path="/plugins/:pluginId" element={<AuthenticatedWorkspace />} />
-        <Route path="/templates" element={<AuthenticatedWorkspace />} />
-        <Route path="/ai-prompts" element={<AuthenticatedWorkspace />} />
-        <Route path="/execution-center" element={<AuthenticatedWorkspace />} />
-        <Route path="/assets" element={<AuthenticatedWorkspace />} />
-        <Route path="/tags" element={<AuthenticatedWorkspace />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <PwaInstallProvider>
+        <Routes>
+          <Route path="/share/notebook/:token/:memoId?" element={<Suspense fallback={<AuthLoadingScreen />}><PublicNotebookSharePage /></Suspense>} />
+          <Route path="/s/:slug/:memoId?" element={<Suspense fallback={<AuthLoadingScreen />}><PublicNotebookSharePage /></Suspense>} />
+          <Route path="/share/asset/:token" element={<Suspense fallback={<AuthLoadingScreen />}><PublicAssetSharePage /></Suspense>} />
+          <Route path="/share/:token" element={<Suspense fallback={<AuthLoadingScreen />}><PublicSharePage /></Suspense>} />
+          <Route path="/form/:token" element={<Suspense fallback={<AuthLoadingScreen />}><PublicTableFormPage /></Suspense>} />
+          <Route path={EVERNOTE_MIGRATION_PATH} element={<EvernoteMigrationRoute />} />
+          <Route path="/" element={<AuthenticatedWorkspace />} />
+          <Route path="/notes/:memoId" element={<AuthenticatedWorkspace />} />
+          <Route path="/settings" element={<AuthenticatedWorkspace />} />
+          <Route path="/notebooks/:notebookId/site" element={<AuthenticatedWorkspace siteManagement />} />
+          <Route path="/plugins" element={<AuthenticatedWorkspace />} />
+          <Route path="/plugins/:pluginId" element={<AuthenticatedWorkspace />} />
+          <Route path="/templates" element={<AuthenticatedWorkspace />} />
+          <Route path="/ai-prompts" element={<AuthenticatedWorkspace />} />
+          <Route path="/execution-center" element={<AuthenticatedWorkspace />} />
+          <Route path="/assets" element={<AuthenticatedWorkspace />} />
+          <Route path="/tags" element={<AuthenticatedWorkspace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+        <PwaUpdateNotice />
+        <PwaIosPrompt />
+      </PwaInstallProvider>
     </TooltipProvider>
   );
 };

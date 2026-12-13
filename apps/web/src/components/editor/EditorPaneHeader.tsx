@@ -6,6 +6,7 @@ import {
   Check,
   ChevronLeft,
   CircleAlert,
+  FolderOpen,
   Globe,
   LoaderCircle,
   Lock,
@@ -196,6 +197,7 @@ export type EditorPaneHeaderProps = {
   onMobileBack: () => void;
   onMobileDone: () => void;
   onInsertResourceFiles: (files: File[]) => void;
+  onOpenAssetLibraryPicker: () => void;
   onToggleVoiceRecording: () => void;
   onCreatePoster?: () => void;
   onTogglePhonePreview: () => void;
@@ -343,6 +345,7 @@ export const EditorPaneHeader = ({
   onMobileBack,
   onMobileDone,
   onInsertResourceFiles,
+  onOpenAssetLibraryPicker,
   onToggleVoiceRecording,
   onCreatePoster,
   onTogglePhonePreview,
@@ -694,6 +697,20 @@ export const EditorPaneHeader = ({
                 <Paperclip className="h-4 w-4" />
               </Button>
             )}
+            {mobileEditingActive && !readOnly && !useMobilePlainTextEditor && (
+              <IconTooltip label={t("editorToolbar.attachmentLibrary")}>
+                <Button
+                  className="sm:hidden"
+                  size="icon"
+                  variant="ghost"
+                  aria-label={t("editorToolbar.attachmentLibrary")}
+                  disabled={mobileDoneDisabled || effectiveReadOnly}
+                  onClick={onOpenAssetLibraryPicker}
+                >
+                  <FolderOpen className="h-4 w-4" />
+                </Button>
+              </IconTooltip>
+            )}
             {mobileEditingActive && canRecordVoice && (
               <Button
                 className="sm:hidden"
@@ -853,6 +870,7 @@ export const EditorPaneHeader = ({
           onMarkdownModeChange={onMarkdownModeChange}
           markdownModeShortcut={shortcutSettings.toggleEditorMode}
           onPickAttachment={() => fileInputRef.current?.click()}
+          onPickAttachmentLibrary={onOpenAssetLibraryPicker}
           onRecordAudio={canRecordVoice ? onToggleVoiceRecording : undefined}
           recordingAudio={isVoiceRecordingActive}
           onPickExternalLink={onPickExternalLink}
