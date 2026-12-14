@@ -166,7 +166,20 @@ export const SettingsPane = ({
   const authSession = authSessionQuery.data ?? queryClient.getQueryData<AuthSession>(["auth", "session"]);
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab");
-  const selectTab = (tab: TabKey | null) => setSearchParams(tab ? { tab } : {}, { replace: true });
+  const selectTab = (tab: TabKey | null) => {
+    const next = tab === "sharing" ? new URLSearchParams(searchParams.toString()) : new URLSearchParams();
+    if (!tab) {
+      setSearchParams(next, { replace: true });
+      return;
+    } else {
+      next.set("tab", tab);
+      if (tab !== "sharing") {
+        next.delete("view");
+        next.delete("type");
+      }
+    }
+    setSearchParams(next, { replace: true });
+  };
   const { unseen: deployedUpdateUnseen } = useDeployedUpdateNotice();
   const canClearLocalData = Boolean(window.edgeeverDesktop?.canClearLocalData);
   const canManageUsers = isOwner && !cloud;
@@ -354,12 +367,7 @@ export const SettingsPane = ({
           </SettingsGroup>
         );
       case "sharing":
-        return (
-          <div className="grid gap-4">
-            {cloud && !demoMode ? <CloudShareDomainCard cloud={cloud} /> : null}
-            <ShareManagementCard userId={user?.id ?? null} onOpenMemo={onOpenMemo} />
-          </div>
-        );
+        return <ShareManagementCard userId={user?.id ?? null} noteProse={noteProse} />;
       case "ai":
         return (
           <SettingsGroup>
@@ -466,9 +474,19 @@ export const SettingsPane = ({
       <div className="flex min-h-0 min-w-0 flex-1 bg-workspace-canvas">
         {/* 桌面端布局：全宽滚动 + 居中双栏，避免滚动条悬在卡片边 */}
         <div className="hidden lg:block flex-1 min-h-0 min-w-0 overflow-y-auto [scrollbar-gutter:stable]">
-          <div className="mx-auto flex w-full max-w-5xl items-start gap-6 px-6 py-6">
+          <div
+            className={cn(
+              "mx-auto flex w-full items-start px-6 py-6",
+              activeTab === "sharing" ? "max-w-[1280px] gap-0" : "max-w-5xl gap-6",
+            )}
+          >
             {/* 左侧垂直 Tab 栏 */}
-            <aside className="sticky top-6 max-h-[calc(100dvh-5.25rem)] w-52 shrink-0 flex flex-col gap-1 overflow-y-auto">
+            <aside
+              className={cn(
+                "sticky top-6 max-h-[calc(100dvh-7rem)] w-52 shrink-0 flex-col gap-1 overflow-y-auto",
+                activeTab === "sharing" ? "hidden" : "flex",
+              )}
+            >
               {tabItems.map((item) => {
                 const Icon = item.icon;
                 const isSelected = activeTab === item.key;
