@@ -191,11 +191,13 @@ import {
   extractDocHeadingAnchors,
   getAiDocumentFingerprint,
   isAiSelectionSnapshotCurrent,
+  isPdfAttachment,
   parseMemoLinkHref,
   parseMemoLinkTarget,
   getMemoDisplayTitle,
 } from "@edgeever/shared";
 import { EdgeEverLink } from "@edgeever/shared/editor-link";
+import { NEW_IMAGE_WIDTH_PERCENT } from "@edgeever/shared/image-display";
 import { createEdgeEverMathematics } from "@edgeever/shared/mathematics";
 import { codeBlockLowlight, EdgeEverCodeBlock } from "@/lib/code-block";
 import { LOCAL_DATABASE_INTERRUPTED_EVENT, localDb, selectNewestLocalDraft, type MemoUpdateSyncPayload } from "@/lib/local-db";

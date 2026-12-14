@@ -32,7 +32,7 @@ describe("attachment library migration", () => {
     insertResource.run("res_four", "memo_assets", "objects/four", "attachment", "application/octet-stream", "worker.rb", 24, "hash-four", "2026-01-04T00:00:00.000Z", "2026-01-04T00:00:00.000Z");
     insertResource.run("res_five", "memo_assets", "objects/five", "attachment", "application/octet-stream", "manual.mobi", 32, "hash-five", "2026-01-05T00:00:00.000Z", "2026-01-05T00:00:00.000Z");
 
-    apply(database, "migrations/0117_attachment_library.sql");
+    apply(database, "migrations/0118_attachment_library.sql");
 
     const root = database.query("SELECT * FROM resource_folders WHERE workspace_id = 'ws_default' AND parent_id IS NULL").get() as Record<string, unknown>;
     expect(root.name).toBe("附件");
@@ -69,7 +69,7 @@ describe("attachment library migration", () => {
 
     database.query("INSERT INTO workspaces (id, name, is_personal) VALUES ('ws_before_library', 'Before library', 1)").run();
 
-    apply(database, "migrations/0117_attachment_library.sql");
+    apply(database, "migrations/0118_attachment_library.sql");
 
     expect(database.query(
       "SELECT id, name FROM resource_folders WHERE workspace_id = 'ws_before_library' AND parent_id IS NULL",
