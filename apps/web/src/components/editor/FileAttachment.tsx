@@ -6,10 +6,11 @@ import {
   resolveFileDisplayMode,
 } from "@edgeever/shared";
 import { useContext, useState } from "react";
-import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
+import { NodeViewWrapper, ReactNodeViewRenderer, useEditorState, type NodeViewProps } from "@tiptap/react";
 import { ChevronDown, ChevronUp, Download, ExternalLink } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { AttachmentExternalLink } from "@/components/attachments/AttachmentExternalLink";
+import { AttachmentActionPolicyContext } from "@/components/attachments/AttachmentActionPolicyContext";
 import { AttachmentFileIcon } from "@/components/attachments/AttachmentFileIcon";
 import { AudioAttachmentPlayer } from "@/components/attachments/AudioAttachmentPlayer";
 import { DocxAttachmentPreview } from "@/components/attachments/DocxAttachmentPreview";
@@ -23,11 +24,16 @@ import { cn } from "@/lib/utils";
 import { AttachmentTranscriptContext } from "./AttachmentTranscriptContext";
 import { AttachmentTranscriptInline } from "./AttachmentTranscriptInline";
 
-const FileAttachmentNodeView = ({ node, updateAttributes }: NodeViewProps) => {
+const FileAttachmentNodeView = ({ editor, node, updateAttributes }: NodeViewProps) => {
   const { t } = useTranslation();
   const [viewerElement, setViewerElement] = useState<HTMLSpanElement | null>(null);
   const [docxExpanded, setDocxExpanded] = useState(false);
+  const attachmentPolicy = useContext(AttachmentActionPolicyContext);
   const transcriptContext = useContext(AttachmentTranscriptContext);
+  const isEditable = useEditorState({
+    editor,
+    selector: ({ editor: activeEditor }) => activeEditor.isEditable,
+  });
   const activeTranscript = transcriptContext?.transcript?.target.element
     && viewerElement?.contains(transcriptContext.transcript.target.element)
     ? transcriptContext.transcript : null;
@@ -46,11 +52,14 @@ const FileAttachmentNodeView = ({ node, updateAttributes }: NodeViewProps) => {
   const isVideo = attachmentKind === "video";
   const isDocx = isPreviewableDocx(filename || label, resolvedUrl);
   const docxPreviewAllowed = isDocx && (byteSize === null || byteSize <= MAX_INLINE_DOCX_BYTES);
-  const videoExpanded = isVideo && resolveFileDisplayMode(node.attrs.displayMode) === "inline";
+  const persistedVideoExpanded = isVideo && resolveFileDisplayMode(node.attrs.displayMode) === "inline";
+  const [localVideoExpanded, setLocalVideoExpanded] = useState(persistedVideoExpanded);
   const expandable = isVideo || docxPreviewAllowed;
+  const videoExpanded = isEditable ? persistedVideoExpanded : localVideoExpanded;
   const expanded = isVideo ? videoExpanded : docxExpanded;
   const setVideoExpanded = (expanded: boolean) => {
-    updateAttributes({ displayMode: expanded ? "inline" : "compact" });
+    if (isEditable) updateAttributes({ displayMode: expanded ? "inline" : "compact" });
+    else setLocalVideoExpanded(expanded);
   };
   const toggleExpanded = () => isVideo ? setVideoExpanded(!videoExpanded) : setDocxExpanded(!docxExpanded);
 
@@ -85,7 +94,7 @@ const FileAttachmentNodeView = ({ node, updateAttributes }: NodeViewProps) => {
             >
               {identity}
             </button>
-          ) : (
+          ) : attachmentPolicy.allowDownload ? (
             <AttachmentExternalLink
               href={resolvedUrl}
               filename={filename || label}
@@ -93,17 +102,23 @@ const FileAttachmentNodeView = ({ node, updateAttributes }: NodeViewProps) => {
             >
               {identity}
             </AttachmentExternalLink>
+          ) : (
+            <span className="flex min-w-0 flex-1 items-center gap-2 text-left">{identity}</span>
           )}
-          <ButtonTooltip title={t("editor.resourceActions.download")}>
-            <a className="pdf-viewer-action" href={downloadUrl} download={filename || label} aria-label={t("editor.resourceActions.download")}>
-              <Download aria-hidden="true" />
-            </a>
-          </ButtonTooltip>
-          <ButtonTooltip title={t(isDesktopResourceRuntime() ? "attachmentOpen.copyHint" : "pdfViewer.openExternal")}>
-            <AttachmentExternalLink className="pdf-viewer-action" href={resolvedUrl} filename={filename || label} iconOnly aria-label={t("pdfViewer.openExternal")}>
-              <ExternalLink aria-hidden="true" />
-            </AttachmentExternalLink>
-          </ButtonTooltip>
+          {attachmentPolicy.allowDownload ? (
+            <>
+              <ButtonTooltip title={t("editor.resourceActions.download")}>
+                <a className="pdf-viewer-action" href={downloadUrl} download={filename || label} aria-label={t("editor.resourceActions.download")}>
+                  <Download aria-hidden="true" />
+                </a>
+              </ButtonTooltip>
+              <ButtonTooltip title={t(isDesktopResourceRuntime() ? "attachmentOpen.copyHint" : "pdfViewer.openExternal")}>
+                <AttachmentExternalLink className="pdf-viewer-action" href={resolvedUrl} filename={filename || label} iconOnly aria-label={t("pdfViewer.openExternal")}>
+                  <ExternalLink aria-hidden="true" />
+                </AttachmentExternalLink>
+              </ButtonTooltip>
+            </>
+          ) : null}
           {expandable ? (
             <ButtonTooltip title={expanded ? t("pdfViewer.collapse") : t("pdfViewer.expand")}>
               <button
