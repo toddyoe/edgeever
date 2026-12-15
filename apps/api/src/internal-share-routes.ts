@@ -1,4 +1,4 @@
-import { InternalShareCreateSchema } from "@edgeever/shared";
+import { InternalShareCreateSchema, SharedWithMeViewSchema } from "@edgeever/shared";
 import { zValidator } from "@hono/zod-validator";
 import type { Hono } from "hono";
 import type { AppContext, AppEnv } from "./api-context";
@@ -23,6 +23,7 @@ import {
   revokeNotebookInternalShare,
 } from "./internal-share-service";
 import { getAuditActor, getWorkspaceId, requireUser } from "./request-auth";
+import { recordSharedWithMeView } from "./share-management-service";
 
 const requireAuthenticatedUserId = (c: AppContext): { userId: string } | Response => {
   const denied = requireUser(c);
@@ -172,6 +173,23 @@ export const registerInternalShareRoutes = (app: Hono<AppEnv>) => {
     );
     c.header("Cache-Control", "private, no-store");
     return c.json(summary);
+  });
+
+  app.post("/api/v1/shared-with-me/views", zValidator("json", SharedWithMeViewSchema), async (c) => {
+    const user = requireAuthenticatedUserId(c);
+    if (user instanceof Response) return user;
+    try {
+      const result = await recordSharedWithMeView(c, {
+        userId: user.userId,
+        viewerWorkspaceId: getWorkspaceId(c),
+        shareId: c.req.valid("json").shareId,
+        kind: c.req.valid("json").kind,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return c.json(result);
+    } catch (error) {
+      return handleServiceError(c, error);
+    }
   });
 
   const registerInternalAssetShareRoutes = (

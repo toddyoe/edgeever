@@ -3773,6 +3773,17 @@ export const WorkspaceApp = ({
               selectedSharedNotebookId={selectedSharedNotebookId}
               onSelectSharedNotebook={(id) => {
                 markUserUrlNavigation();
+                if (selectedSharedNotebookId !== id) {
+                  const sharedNotebook = sharedNotebooks.find((notebook) => (
+                    notebook.id === id || notebook.rootSharedNotebookId === id
+                  ));
+                  if (sharedNotebook && !sharedNotebook.expired) {
+                    void api.recordSharedWithMeView({
+                      kind: "notebook",
+                      shareId: sharedNotebook.shareId,
+                    }).catch(() => undefined);
+                  }
+                }
                 setSelectedSharedNotebookId(id);
                 setSelectedMemoId(null);
               }}
@@ -3835,6 +3846,19 @@ export const WorkspaceApp = ({
               onBackFromTrash={() => handleSelectAllMemos(false)}
               onClearTag={() => handleSelectAllMemos(false)}
               onOpenMemo={(memoId) => {
+                if (memoView === "shared") {
+                  const sharedMemo = memos.find((item) => item.id === memoId) as (MemoSummary & {
+                    shareSource?: "memo" | "notebook";
+                    shareId?: string;
+                    expired?: boolean;
+                  }) | undefined;
+                  if (sharedMemo && !sharedMemo.expired && sharedMemo.shareId) {
+                    void api.recordSharedWithMeView({
+                      kind: sharedMemo.shareSource === "notebook" ? "notebook" : "note",
+                      shareId: sharedMemo.shareId,
+                    }).catch(() => undefined);
+                  }
+                }
                 focusDetachedMemo(memoId);
                 clearPendingMemoSelection();
                 markUserUrlNavigation();

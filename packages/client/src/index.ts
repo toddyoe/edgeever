@@ -64,6 +64,10 @@ import type {
   ShareManagementKind,
   ShareManagementRecord,
   ShareManagementResponse,
+  ShareManagementCounts,
+  ShareManagementSection,
+  ShareManagementSectionQuery,
+  PublicShareViewInput,
   ShareManagementResourceInfo,
   ShareManagementTransferInput,
   ShareManagementTransferResponse,
@@ -72,6 +76,7 @@ import type {
   SharedWithMeMemoSummary,
   SharedWithMeMemoDetail,
   SharedWithMeAsset,
+  SharedWithMeViewInput,
   PublicNotebookShare,
   NotebookSiteUpdate,
   NotebookSiteSearchResult,
@@ -685,6 +690,11 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
     },
     getSharedWithMeMemo: (memoId: string) =>
       request<{ memo: SharedWithMeMemoDetail }>(`/api/v1/shared-with-me/memos/${encodeURIComponent(memoId)}`),
+    recordSharedWithMeView: (input: SharedWithMeViewInput) =>
+      request<{ ok: true; viewCount: number; lastViewedAt: string }>("/api/v1/shared-with-me/views", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
 
     getShareManagement: (options: { q?: string; signal?: AbortSignal } = {}) => {
       const search = new URLSearchParams();
@@ -693,6 +703,41 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
         `/api/v1/share-management${search.size ? `?${search}` : ""}`,
         { signal: options.signal },
       );
+    },
+
+    getShareManagementCounts: () =>
+      request<ShareManagementCounts>("/api/v1/share-management/counts"),
+
+    getShareManagementSection: (
+      direction: "outgoing" | "incoming",
+      kind: ShareManagementKind,
+      options: ShareManagementSectionQuery & { signal?: AbortSignal } = {},
+    ) => {
+      const search = new URLSearchParams();
+      if (options.cursor) search.set("cursor", options.cursor);
+      if (options.limit !== undefined) search.set("limit", String(options.limit));
+      if (options.q?.trim()) search.set("q", options.q.trim());
+      if (options.method) search.set("method", options.method);
+      if (options.permission) search.set("permission", options.permission);
+      if (options.status) search.set("status", options.status);
+      if (options.sharedFrom) search.set("sharedFrom", options.sharedFrom);
+      if (options.sharedTo) search.set("sharedTo", options.sharedTo);
+      if (options.sortBy) search.set("sortBy", options.sortBy);
+      if (options.sortDir) search.set("sortDir", options.sortDir);
+      return request<ShareManagementSection>(
+        `/api/v1/share-management/${direction}/${kind}${search.size ? `?${search}` : ""}`,
+        { signal: options.signal },
+      );
+    },
+
+    recordPublicShareView: (input: PublicShareViewInput) => {
+      const token = encodeURIComponent(input.token);
+      const path = input.kind === "asset"
+        ? `/share/asset/${token}/views`
+        : input.kind === "notebook"
+          ? `/api/public/notebook-shares/${token}/views`
+          : `/api/public/shares/${token}/views`;
+      return request<{ ok: true; viewCount: number; lastViewedAt: string }>(path, { method: "POST" });
     },
 
     cancelShareManagement: (
