@@ -249,6 +249,15 @@ const listAssetFolderSearchHits = async (
   return grouped;
 };
 
+const dedupeAssetSearchHits = (hits: ShareManagementSearchHit[]): ShareManagementSearchHit[] => {
+  const seen = new Set<string>();
+  return hits.filter((hit) => {
+    if (seen.has(hit.resourceId)) return false;
+    seen.add(hit.resourceId);
+    return true;
+  });
+};
+
 const emptySection = (): ShareManagementSection => ({ records: [], totalCount: 0, nextCursor: null });
 
 const internalRecord = (
@@ -609,7 +618,7 @@ const listOutgoingRecords = async (
     .filter((record): record is ShareManagementRecord => Boolean(record)));
   const assets = await Promise.all(publicAssets.results.map(async (row) => {
     const record = await publicAssetRecord(row, env, pathFor(row.folder_path_id, row.title));
-    const searchHits = assetHits.get(row.share_id) ?? [];
+    const searchHits = dedupeAssetSearchHits(assetHits.get(row.share_id) ?? []);
     return {
       ...record,
       searchHits,
@@ -622,7 +631,9 @@ const listOutgoingRecords = async (
     const first = group.shares[0];
     const record = internalRecord("asset", group.shares);
     if (record) {
-      const searchHits = record.shareIds.flatMap((shareId) => assetHits.get(shareId) ?? []);
+      const searchHits = dedupeAssetSearchHits(
+        record.shareIds.flatMap((shareId) => assetHits.get(shareId) ?? []),
+      );
       assets.push({
         ...record,
         path: pathFor(first.folder_path_id, first.title),
