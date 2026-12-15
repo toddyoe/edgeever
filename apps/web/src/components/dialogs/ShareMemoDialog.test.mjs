@@ -6,7 +6,12 @@ const source = readFileSync(new URL("./ShareMemoDialog.tsx", import.meta.url), "
 const slugControlsSource = readFileSync(new URL("./ShareSlugControls.tsx", import.meta.url), "utf8");
 
 describe("ShareMemoDialog raw markdown link support", () => {
-  test("generates public share URLs, canonical /raw links, and .md compatibility", () => {
+  test("uses the shared share-dialog frame and one-line link/password copy format", () => {
+    expect(source).toContain("<ShareDialogFrame");
+    expect(source).toContain('`${t("sharing.linkPrefix")}${shareUrl} ${t("sharing.passwordPrefix")}${revealedPassword}`');
+  });
+
+  test("generates public share URLs and .md alternates", () => {
     const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
     try {
       delete globalThis.window;
@@ -43,6 +48,6 @@ describe("ShareMemoDialog raw markdown link support", () => {
   });
 
   test("switches compact hint text when password protection is active", () => {
-    expect(source).toContain('share.passwordProtected\n                    ? t("sharing.markdownPasswordProtectedHint")\n                    : t("sharing.markdownHint")');
+    expect(source).toMatch(/share\.passwordProtected\s*\?\s*t\("sharing\.markdownPasswordProtectedHint"\)\s*:\s*t\("sharing\.markdownHint"\)/);
   });
 });
