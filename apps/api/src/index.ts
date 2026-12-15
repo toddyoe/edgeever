@@ -7,6 +7,7 @@ import { servePublicDemoRequest } from "./public-demo-page";
 import { isEdgeEverAppPath } from "./app-paths";
 import { isDatabaseDailyQuotaError, isTableMigrationPausedError } from "./database-errors";
 import {
+  classifyAssetCategory,
   createExcerpt,
   docToText,
   isPublicAssetShareApiPath,
@@ -14,6 +15,8 @@ import {
   normalizeTags,
   parseTableDocument,
   TABLE_ENGINE_SCHEMA_VERSION,
+  resourceNameKey,
+  TABLE_VIEW_SCHEMA_VERSION,
 } from "@edgeever/shared";
 import { POSTER_RENDER_EVENTS_PATH } from "@edgeever/shared/poster-render-events";
 import { Hono } from "hono";
@@ -738,11 +741,26 @@ const ensureDemoSeed = async (
 ) => {
   const db = env.storage.db;
   const now = isoNow();
+  const existingRootFolder = await db.prepare(
+    `SELECT id FROM resource_folders
+     WHERE workspace_id = ? AND parent_id IS NULL AND deleted_at IS NULL
+     LIMIT 1`,
+  ).bind(DEFAULT_WORKSPACE_ID).first<{ id: string }>();
+  const rootFolderId = existingRootFolder?.id ?? `rf_root_${DEFAULT_WORKSPACE_ID}`;
   const active = await readActiveTableStorage(db, DEFAULT_WORKSPACE_ID, "");
   const tableStore = new SharedTableStore(db);
   const statements: D1PreparedStatement[] = [];
   const bucketName = env.EDGE_EVER_R2_BUCKET_NAME?.trim() || DEFAULT_R2_BUCKET_NAME;
   const overwriteExisting = options.overwriteExisting === true;
+  if (!existingRootFolder) {
+    statements.push(
+      db.prepare(
+        `INSERT OR IGNORE INTO resource_folders (
+           id, workspace_id, parent_id, name, name_key, revision, created_at, updated_at
+         ) VALUES (?, ?, NULL, '附件', '附件', 1, ?, ?)`,
+      ).bind(rootFolderId, DEFAULT_WORKSPACE_ID, now, now),
+    );
+  }
   const existingNotebookIds = overwriteExisting
     ? new Set<string>()
     : new Set(
@@ -1024,17 +1042,22 @@ const ensureDemoSeed = async (
       db
         .prepare(
           `INSERT INTO resources (
-            id, memo_id, bucket_name, object_key, storage_config_id, kind, mime_type, filename,
-            byte_size, sha256, width, height, metadata_json, is_deleted, created_at, updated_at, deleted_at
-          ) VALUES (?, ?, ?, ?, 'builtin', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL)
+            id, workspace_id, folder_id, memo_id, bucket_name, object_key, storage_config_id,
+            kind, asset_category, mime_type, filename, name_key, byte_size, sha256, width, height,
+            metadata_json, is_deleted, created_at, updated_at, deleted_at
+          ) VALUES (?, ?, ?, ?, ?, ?, 'builtin', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL)
           ON CONFLICT(id) DO UPDATE SET
+            workspace_id = excluded.workspace_id,
+            folder_id = excluded.folder_id,
             memo_id = excluded.memo_id,
             bucket_name = excluded.bucket_name,
             object_key = excluded.object_key,
             storage_config_id = excluded.storage_config_id,
             kind = excluded.kind,
+            asset_category = excluded.asset_category,
             mime_type = excluded.mime_type,
             filename = excluded.filename,
+            name_key = excluded.name_key,
             byte_size = excluded.byte_size,
             sha256 = excluded.sha256,
             width = excluded.width,
@@ -1046,12 +1069,16 @@ const ensureDemoSeed = async (
         )
         .bind(
           resource.id,
+          DEFAULT_WORKSPACE_ID,
+          rootFolderId,
           resource.memoId,
           bucketName,
           objectKey,
           isImageSeed ? "image" : "attachment",
+          classifyAssetCategory(resource.mimeType, resource.filename),
           resource.mimeType,
           resource.filename,
+          resourceNameKey(resource.filename),
           bytes.byteLength,
           await sha256Bytes(bytes),
           isImageSeed ? resource.width : null,
@@ -1060,6 +1087,12 @@ const ensureDemoSeed = async (
           now,
           now
         )
+    );
+    statements.push(
+      db.prepare(
+        `INSERT OR IGNORE INTO memo_resource_references (memo_id, resource_id, created_at)
+         VALUES (?, ?, ?)`,
+      ).bind(resource.memoId, resource.id, now),
     );
   }
 
