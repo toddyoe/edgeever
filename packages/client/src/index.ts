@@ -57,6 +57,7 @@ import type {
   InternalShareRecipient,
   InternalMemoShare,
   InternalNotebookShare,
+  InternalSharePermission,
   SharedWithMeSummary,
   InternalAssetShare,
   InternalShareUpdateInput,
@@ -589,7 +590,7 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       request<{ recipients: InternalShareRecipient[] }>(`/api/v1/share/recipients${q ? `?q=${encodeURIComponent(q)}` : ""}`),
     listMemoInternalShares: (memoId: string) =>
       request<{ shares: InternalMemoShare[] }>(`/api/v1/memos/${encodeURIComponent(memoId)}/internal-shares`),
-    createMemoInternalShare: (memoId: string, input: { userId?: string; username?: string }) =>
+    createMemoInternalShare: (memoId: string, input: { userId?: string; username?: string; permission?: InternalSharePermission }) =>
       request<{ share: InternalMemoShare }>(`/api/v1/memos/${encodeURIComponent(memoId)}/internal-shares`, {
         method: "POST",
         body: JSON.stringify(input),
@@ -600,7 +601,7 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       }),
     listNotebookInternalShares: (notebookId: string) =>
       request<{ shares: InternalNotebookShare[] }>(`/api/v1/notebooks/${encodeURIComponent(notebookId)}/internal-shares`),
-    createNotebookInternalShare: (notebookId: string, input: { userId?: string; username?: string }) =>
+    createNotebookInternalShare: (notebookId: string, input: { userId?: string; username?: string; permission?: InternalSharePermission }) =>
       request<{ share: InternalNotebookShare }>(`/api/v1/notebooks/${encodeURIComponent(notebookId)}/internal-shares`, {
         method: "POST",
         body: JSON.stringify(input),
@@ -613,7 +614,7 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       request<SharedWithMeSummary>("/api/v1/shared-with-me/summary"),
     listResourceInternalShares: (resourceId: string) =>
       request<{ shares: InternalAssetShare[] }>(`/api/v1/assets/files/${encodeURIComponent(resourceId)}/grants`),
-    createResourceInternalShare: (resourceId: string, input: { userId?: string; username?: string }) =>
+    createResourceInternalShare: (resourceId: string, input: { userId?: string; username?: string; permission?: InternalSharePermission }) =>
       request<{ share: InternalAssetShare }>(`/api/v1/assets/files/${encodeURIComponent(resourceId)}/grants`, {
         method: "POST",
         body: JSON.stringify(input),
@@ -624,7 +625,7 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       }),
     listFolderInternalShares: (folderId: string) =>
       request<{ shares: InternalAssetShare[] }>(`/api/v1/assets/folders/${encodeURIComponent(folderId)}/grants`),
-    createFolderInternalShare: (folderId: string, input: { userId?: string; username?: string }) =>
+    createFolderInternalShare: (folderId: string, input: { userId?: string; username?: string; permission?: InternalSharePermission }) =>
       request<{ share: InternalAssetShare }>(`/api/v1/assets/folders/${encodeURIComponent(folderId)}/grants`, {
         method: "POST",
         body: JSON.stringify(input),
