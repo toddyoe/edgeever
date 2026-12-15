@@ -570,6 +570,7 @@ export const listSharedWithMeMemos = async (
     userId: string;
     viewerWorkspaceId: string;
     notebookId?: string;
+    directOnly?: boolean;
     query?: string;
     limit?: number;
     cursor?: string;
@@ -589,8 +590,13 @@ export const listSharedWithMeMemos = async (
     if (scopedNotebookIds.length === 0) {
       return { memos: [], nextCursor: null };
     }
-    scopeClause = `m.notebook_id IN (SELECT value FROM json_each(?))`;
+    scopeClause = input.directOnly
+      ? `(m.notebook_id IN (SELECT value FROM json_each(?)) AND ims.memo_id IS NOT NULL)`
+      : `m.notebook_id IN (SELECT value FROM json_each(?))`;
     scopeBinds = [notebookIdsBind(scopedNotebookIds)];
+  } else if (input.directOnly) {
+    scopeClause = `ims.memo_id IS NOT NULL`;
+    scopeBinds = [];
   } else {
     const notebookIds = sharedNotebooks.map((item) => item.id);
     scopeClause = notebookIds.length > 0
