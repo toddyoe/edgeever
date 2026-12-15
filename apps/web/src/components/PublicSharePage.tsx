@@ -37,6 +37,7 @@ import { publicShareMarkdown } from "@edgeever/shared/public-share-markdown";
 import { resolveSupportedLocale, type SupportedLocale } from "@edgeever/shared/i18n/locales";
 import { activateHeadingAnchorClick } from "@/lib/editor-heading-anchor";
 import { applyEditorBodyFontPreference } from "@/lib/editor-body-font";
+import { useRecordPublicShareView } from "@/hooks/useRecordPublicShareView";
 import { createEdgeEverMathematics } from "@edgeever/shared/mathematics";
 import { PdfAttachment } from "@/components/editor/PdfAttachment";
 import { FileAttachment } from "@/components/editor/FileAttachment";
@@ -299,6 +300,7 @@ export const PublicSharePage = ({ rawContent = false }: { rawContent?: boolean }
     retry: false,
   });
   const share = shareQuery.data?.share;
+  useRecordPublicShareView("note", token, Boolean(share));
   const passwordRequired = isSharePasswordError(shareQuery.error, "share_password_required");
   const expired = isSharePasswordError(shareQuery.error, "share_expired");
 
