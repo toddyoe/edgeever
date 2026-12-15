@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { AppConfirmDialog } from "@/components/dialogs/ConfirmDialogs";
+import { AttachmentActionPolicyContext } from "@/components/attachments/AttachmentActionPolicyContext";
 import { FRONT_MATTER_LANGUAGE, normalizeCodeBlockTitle } from "@edgeever/shared";
 import { CodeBlockHeading } from "./CodeBlockHeading";
 import { isAppleShortcutPlatform } from "@/lib/app-helpers";
@@ -75,6 +76,7 @@ const CodeBlockGapButton = ({ label, onInsert }: { label: string; onInsert: () =
 
 export const MermaidCodeBlock = ({ editor, getPos, node, updateAttributes }: NodeViewProps) => {
   const { t } = useTranslation();
+  const attachmentPolicy = useContext(AttachmentActionPolicyContext);
   const { mermaidTheme } = useMermaidTheme();
   const rawLanguage = typeof node.attrs.language === "string" ? node.attrs.language : null;
   const language = getCodeBlockLanguageValue(rawLanguage);
@@ -358,31 +360,33 @@ export const MermaidCodeBlock = ({ editor, getPos, node, updateAttributes }: Nod
               onTitleChange={changeTitle}
             />
             <div className="edgeever-mermaid-toolbar">
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    className="edgeever-mermaid-tool-button"
-                    data-state={copyState}
-                    aria-label={t(copyState === "copied" ? "editorToolbar.codeCopied" : copyState === "error" ? "editorToolbar.codeCopyFailed" : "editorToolbar.copyCode")}
-                    onClick={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      void handleCopy();
-                    }}
-                    onMouseDown={(event) => event.preventDefault()}
-                  >
-                    {copyState === "copied"
-                      ? <Check aria-hidden="true" />
-                      : copyState === "error"
-                        ? <CircleAlert aria-hidden="true" />
-                        : <Copy aria-hidden="true" />}
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  {t(copyState === "copied" ? "editorToolbar.codeCopied" : copyState === "error" ? "editorToolbar.codeCopyFailed" : "editorToolbar.copyCode")}
-                </TooltipContent>
-              </Tooltip>
+              {attachmentPolicy.allowCopy ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      className="edgeever-mermaid-tool-button"
+                      data-state={copyState}
+                      aria-label={t(copyState === "copied" ? "editorToolbar.codeCopied" : copyState === "error" ? "editorToolbar.codeCopyFailed" : "editorToolbar.copyCode")}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        void handleCopy();
+                      }}
+                      onMouseDown={(event) => event.preventDefault()}
+                    >
+                      {copyState === "copied"
+                        ? <Check aria-hidden="true" />
+                        : copyState === "error"
+                          ? <CircleAlert aria-hidden="true" />
+                          : <Copy aria-hidden="true" />}
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">
+                    {t(copyState === "copied" ? "editorToolbar.codeCopied" : copyState === "error" ? "editorToolbar.codeCopyFailed" : "editorToolbar.copyCode")}
+                  </TooltipContent>
+                </Tooltip>
+              ) : null}
               {isEditable && (
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -497,28 +501,30 @@ export const MermaidCodeBlock = ({ editor, getPos, node, updateAttributes }: Nod
                   </TooltipContent>
                 </Tooltip>
               )}
-              <Tooltip open={copyTooltipOpen} onOpenChange={setCopyTooltipOpen}>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    className="edgeever-code-copy-button"
-                    aria-label={copyLabel}
-                    onClick={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      void handleCopy();
-                    }}
-                    onMouseDown={(event) => event.preventDefault()}
-                  >
-                    {copyLabel}
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  {copyState === "idle" && isEditable
-                    ? t("editorToolbar.copyCodeLineHint", { shortcut: isAppleShortcutPlatform() ? "⌘C" : "Ctrl+C" })
-                    : copyLabel}
-                </TooltipContent>
-              </Tooltip>
+              {attachmentPolicy.allowCopy ? (
+                <Tooltip open={copyTooltipOpen} onOpenChange={setCopyTooltipOpen}>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      className="edgeever-code-copy-button"
+                      aria-label={copyLabel}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        void handleCopy();
+                      }}
+                      onMouseDown={(event) => event.preventDefault()}
+                    >
+                      {copyLabel}
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">
+                    {copyState === "idle" && isEditable
+                      ? t("editorToolbar.copyCodeLineHint", { shortcut: isAppleShortcutPlatform() ? "⌘C" : "Ctrl+C" })
+                      : copyLabel}
+                  </TooltipContent>
+                </Tooltip>
+              ) : null}
               {isEditable && (
                 // Without modal={false} the menu's Radix layer blocks the next outside
                 // click, so clicking collapse right after the menu does nothing.

@@ -1,6 +1,5 @@
-import Lightbox from "yet-another-react-lightbox";
 import Zoom from "yet-another-react-lightbox/plugins/zoom";
-import "yet-another-react-lightbox/styles.css";
+import { AssetLightbox } from "@/components/AssetLightbox";
 
 export type ImageViewerSlide = {
   alt?: string;
@@ -8,6 +7,7 @@ export type ImageViewerSlide = {
 };
 
 type ImageViewerProps = {
+  locked?: boolean;
   alt: string;
   closeLabel: string;
   initialIndex?: number;
@@ -21,6 +21,7 @@ type ImageViewerProps = {
 };
 
 export const ImageViewer = ({
+  locked = false,
   alt,
   closeLabel,
   initialIndex = 0,
@@ -43,7 +44,8 @@ export const ImageViewer = ({
   const safeIndex = Math.max(0, Math.min(resolvedSlides.length - 1, initialIndex));
 
   return (
-    <Lightbox
+    <AssetLightbox
+      locked={locked}
       open
       close={onClose}
       index={safeIndex}
