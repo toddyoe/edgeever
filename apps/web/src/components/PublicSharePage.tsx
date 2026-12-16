@@ -107,7 +107,7 @@ export const PublicSharePage = ({ rawContent = false }: { rawContent?: boolean }
     retry: false,
   });
   const share = shareQuery.data?.share;
-  useRecordPublicShareView("note", token, Boolean(share));
+  useRecordPublicShareView("note", token, Boolean(share?.trackViews));
   const passwordRequired = isSharePasswordError(shareQuery.error, "share_password_required");
   const expired = isSharePasswordError(shareQuery.error, "share_expired");
 

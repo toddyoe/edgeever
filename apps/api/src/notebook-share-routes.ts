@@ -2,6 +2,7 @@ import { hydrateSharedMemo } from "./table-memo-storage";
 import { SharedTableStore } from "./shared-table-store";
 import { tableQuerySchema } from "./shared-table-routes";
 import {
+  NotebookShareCreateSchema,
   NotebookShareUpdateSchema,
   NotebookSiteUpdateSchema,
   NotebookSiteExclusionSchema,
@@ -21,6 +22,9 @@ import {
   LEGACY_TABLE_HYDRATION_LIMIT,
   type NotebookShare,
   type PublicNotebookShare,
+  generateShareAddress,
+  isValidNotebookShareToken,
+  isValidShareAddress,
   type PublicMemoShare,
   type NoteProseAccountRow,
   type TiptapDoc,
@@ -28,14 +32,15 @@ import {
 import { zValidator } from "@hono/zod-validator";
 import type { Hono } from "hono";
 import type { AppEnv, Bindings } from "./api-context";
-import { hashPassword, verifyPassword, randomToken } from "./auth-crypto";
+import type { DatabaseAdapter } from "./storage-contract";
+import { hashPassword, verifyPassword } from "./auth-crypto";
 import { audit } from "./audit";
 import { isDemoModeEnabled } from "./demo-mode";
 import { getPublicShareReportUrl, isPublicSharingEnabled } from "./instance-policy";
 import { createId, isoNow, parseJsonArray } from "./entity-utils";
 import { apiError, notFound } from "./http-errors";
 import { getAuditActor, getWorkspaceId, requireUser } from "./request-auth";
-import { serveSharedResource } from "./share-routes";
+import { readOptionalCreateInput, serveSharedResource } from "./share-routes";
 import { allowPasswordProtectedShare, setShareAccessCookie } from "./share-http-access";
 import { isShareUnlockBlocked, nextShareUnlockFailure, type ShareUnlockState } from "./share-access";
 import { encryptSharePassword, readSharePassword } from "./share-password-encryption";
@@ -56,6 +61,7 @@ type ShareRow = {
   expires_at: string | null;
   view_count: number;
   last_viewed_at: string | null;
+  track_views: number;
   created_at: string;
   updated_at: string;
 };
@@ -71,15 +77,28 @@ const mapShare = (row: ShareRow, password?: string): NotebookShare => ({
   expired: Boolean(row.expires_at && Date.parse(row.expires_at) <= Date.now()),
   viewCount: row.view_count ?? 0,
   lastViewedAt: row.last_viewed_at,
+  trackViews: row.track_views === 1,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
 const selectShareSql = `SELECT ns.id, ns.site_slug, ns.site_settings_json, ns.notebook_id, n.name AS notebook_name,
-  ns.password_encrypted, ns.password_hash, ns.token, ns.expires_at, ns.view_count, ns.last_viewed_at,
+  ns.password_encrypted, ns.password_hash, ns.token, ns.expires_at, ns.view_count, ns.last_viewed_at, ns.track_views,
   ns.created_at, ns.updated_at
   FROM notebook_shares ns JOIN notebooks n ON n.id = ns.notebook_id AND n.workspace_id = ns.workspace_id
   WHERE ns.workspace_id = ? AND n.is_deleted = 0`;
-const validToken = (token: string) => /^[A-Za-z0-9_-]{43}$/.test(token);
+const validToken = isValidNotebookShareToken;
+
+const createUniqueNotebookShareToken = async (db: DatabaseAdapter, length: number) => {
+  for (let attempt = 0; attempt < 32; attempt += 1) {
+    const token = generateShareAddress(length);
+    const taken = await db.prepare(
+      `SELECT 1 AS taken FROM notebook_shares WHERE token = ? OR site_slug = ? LIMIT 1`,
+    ).bind(token, token).first<{ taken: number }>();
+    if (!taken) return token;
+  }
+  throw new Error("Could not allocate a unique notebook share address");
+};
+
 const pageSize = (value?: string) => Math.max(1, Math.min(100, Math.floor(Number(value) || 50)));
 
 export const registerNotebookShareRoutes = (
@@ -197,6 +216,10 @@ export const registerNotebookShareRoutes = (
       .bind(getWorkspaceId(c), c.req.param("id")).first<ShareRow>();
     if (!existing) return notFound(c, "Active share not found");
     const input = c.req.valid("json");
+    const nextSiteSlug = input.siteSlug ? input.siteSlug.trim().toLowerCase() : null;
+    if (nextSiteSlug && nextSiteSlug !== existing.site_slug && !isValidShareAddress(nextSiteSlug)) {
+      return apiError(c, "site_slug_invalid", "Site address must be 8-32 lowercase letters or digits", 400);
+    }
     const settings = { ...readNotebookSiteSettings(existing.site_settings_json), ...input.settings };
     if (new TextEncoder().encode(JSON.stringify(settings)).length > 16 * 1024)
       return apiError(c, "invalid_site_settings", "Site settings exceed 16 KiB", 400);
@@ -305,18 +328,22 @@ export const registerNotebookShareRoutes = (
       .bind(notebookId, workspaceId)
       .first();
     if (!notebook) return notFound(c, "Notebook not found");
-    const token = randomToken(32);
+    const parsed = await readOptionalCreateInput(c, NotebookShareCreateSchema);
+    if (!parsed.ok) return parsed.response;
+    const { codeLength, trackViews } = parsed.data;
+    const token = await createUniqueNotebookShareToken(c.env.storage.db, codeLength);
     const now = isoNow();
     await c.env.storage.db
       .prepare(
-        `INSERT OR IGNORE INTO notebook_shares (id, notebook_id, workspace_id, token, created_by, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT OR IGNORE INTO notebook_shares (id, notebook_id, workspace_id, token, track_views, created_by, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         createId("nbshare"),
         notebookId,
         workspaceId,
         token,
+        Number(trackViews),
         getAuditActor(c).actorId,
         now,
         now,
@@ -375,19 +402,23 @@ export const registerNotebookShareRoutes = (
       return apiError(c, "share_expiry_invalid", "The expiry must be in the future", 400);
     }
     const now = isoNow();
+    const nextTrackViews = input.trackViews === undefined
+      ? existing.track_views
+      : Number(input.trackViews);
     await c.env.storage.db.prepare(`UPDATE notebook_shares SET password_hash = ?, password_encrypted = ?, unlock_failed_count = 0,
-      unlock_window_started_at = NULL, unlock_blocked_until = NULL, expires_at = ?,
+      unlock_window_started_at = NULL, unlock_blocked_until = NULL, expires_at = ?, track_views = ?,
       site_settings_json = CASE WHEN ? IS NOT NULL THEN json_set(site_settings_json, '$.allowIndexing', json('false')) ELSE site_settings_json END, updated_at = ?
-      WHERE notebook_id = ? AND workspace_id = ?`).bind(passwordHash, encrypted, nextExpiresAt, passwordHash, now, notebookId, workspaceId).run();
+      WHERE notebook_id = ? AND workspace_id = ?`).bind(passwordHash, encrypted, nextExpiresAt, nextTrackViews, passwordHash, now, notebookId, workspaceId).run();
     const actor = getAuditActor(c);
     await audit(c.env.storage.db, actor.actorType, actor.actorId,
       password ? (existing.password_hash ? "notebook.share_password_rotate" : "notebook.share_password_set") : "notebook.share_password_clear",
-      "notebook", notebookId, {});
+      "notebook", notebookId, { trackViews: input.trackViews });
     c.header("Cache-Control", "private, no-store");
     return c.json({ share: mapShare({
       ...existing,
       password_hash: passwordHash,
       expires_at: nextExpiresAt,
+      track_views: nextTrackViews,
       site_settings_json: passwordHash
         ? JSON.stringify({ ...readNotebookSiteSettings(existing.site_settings_json), allowIndexing: false })
         : existing.site_settings_json,
@@ -477,18 +508,24 @@ export const registerPublicNotebookShareRoutes = (
   });
   app.post("/api/public/notebook-shares/:token/views", async (c) => {
     const token = c.req.param("token");
+    const gate = await c.env.storage.db.prepare(
+      `SELECT track_views FROM notebook_shares WHERE token = ?`,
+    ).bind(token).first<{ track_views: number }>();
+    if (!gate) return notFound(c, "Shared notebook not found");
+    c.header("Cache-Control", "private, no-store");
+    c.header("X-Robots-Tag", "noindex, nofollow, noarchive");
+    if (gate.track_views !== 1) return c.json({ ok: true as const, tracked: false });
     const now = isoNow();
     const row = await c.env.storage.db.prepare(
       `UPDATE notebook_shares
        SET view_count = view_count + 1, last_viewed_at = ?
-       WHERE token = ?
+       WHERE token = ? AND track_views = 1
        RETURNING view_count, last_viewed_at`,
     ).bind(now, token).first<{ view_count: number; last_viewed_at: string | null }>();
     if (!row) return notFound(c, "Shared notebook not found");
-    c.header("Cache-Control", "private, no-store");
-    c.header("X-Robots-Tag", "noindex, nofollow, noarchive");
     return c.json({
       ok: true as const,
+      tracked: true as const,
       viewCount: Number(row.view_count ?? 0),
       lastViewedAt: row.last_viewed_at ?? now,
     });
@@ -667,6 +704,7 @@ export const registerPublicNotebookShareRoutes = (
     const reportAbuseUrl = getPublicShareReportUrl(c.env);
     const share: PublicNotebookShare = {
       notebookId: root.notebook_id,
+      trackViews: root.track_views === 1,
       siteSlug: root.site_slug,
       settings: root.settings,
       name: root.name,

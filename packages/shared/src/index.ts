@@ -43,6 +43,7 @@ export * from "./resource-links";
 export * from "./resource-timestamps";
 export * from "./schemas";
 export * from "./sharing";
+export * from "./share-address";
 export * from "./share-management";
 export * from "./search-segmentation";
 export * from "./notebook-site";
