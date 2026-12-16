@@ -9,6 +9,9 @@ import {
   getWhiteboardSummary,
   markdownToDoc,
   type InternalAssetShare,
+  type InternalShareBatchInput,
+  type InternalShareBatchResponse,
+  type InternalShareBatchTarget,
   type InternalMemoShare,
   type InternalNotebookShare,
   type InternalSharePermission,
@@ -29,7 +32,7 @@ import {
   mapResourceFolder,
 } from "./asset-library-service";
 import { AppError } from "./app-error";
-import { audit } from "./audit";
+import { audit, auditStatement } from "./audit";
 import { clampNumber, createId, isoNow, parseJsonArray } from "./entity-utils";
 import { escapeLike, type MemoSummaryRow } from "./memo-list-service";
 import { buildMemoSearchQuery } from "./memo-search-index";
@@ -58,6 +61,8 @@ type InternalShareRow = {
   expires_at: string | null;
   view_count: number;
   last_viewed_at: string | null;
+  track_views: number;
+  show_location: number;
   created_at: string;
   updated_at: string;
 };
@@ -76,6 +81,8 @@ type SharedNotebookTreeRow = {
   owner_username: string;
   owner_display_name: string | null;
   depth: number;
+  track_views: number;
+  show_location: number;
 };
 
 type SharedMemoSummaryRow = MemoSummaryRow & {
@@ -87,6 +94,8 @@ type SharedMemoSummaryRow = MemoSummaryRow & {
   direct_share_id: string | null;
   direct_permission: InternalSharePermission | null;
   direct_expires_at: string | null;
+  direct_track_views: number | null;
+  direct_show_location: number | null;
   share_sort_at: string;
 };
 
@@ -119,7 +128,7 @@ const parseDoc = (raw: string): TiptapDoc => {
 export const isInternalShareExpired = (expiresAt: string | null | undefined, now = Date.now()) =>
   Boolean(expiresAt && Date.parse(expiresAt) <= now);
 
-const normalizeInternalShareExpiry = (expiresAt: string | null | undefined) => {
+export const normalizeInternalShareExpiry = (expiresAt: string | null | undefined) => {
   if (!expiresAt) return null;
   const normalized = new Date(expiresAt).toISOString();
   if (Date.parse(normalized) <= Date.now()) {
@@ -184,6 +193,12 @@ const mapSharedMemoSummary = (
     : notebookActive
       ? nbShare?.expiresAt ?? null
       : row.direct_expires_at ?? nbShare?.expiresAt ?? null;
+  const showLocation = directActive
+    ? row.direct_show_location !== 0
+    : nbShare?.showLocation !== false;
+  const trackViews = directActive
+    ? row.direct_track_views === 1
+    : nbShare?.trackViews === true;
   const tableSummary = getTableSummary(row.content_markdown);
   if (tableSummary.tablePreview && row.shared_table_count != null) {
     tableSummary.tablePreview.recordCount = row.shared_table_count;
@@ -216,10 +231,12 @@ const mapSharedMemoSummary = (
       username: row.owner_username,
       displayName: row.owner_display_name,
     },
-    notebookName: row.notebook_name,
+    notebookName: showLocation ? row.notebook_name : null,
     shareSource,
     shareId: row.direct_share_id ?? nbShare?.shareId ?? "",
     sharedAt,
+    trackViews,
+    showLocation,
     ...internalShareCapabilities(permission, expiresAt),
   };
 };
@@ -228,7 +245,7 @@ const resolveRecipientUser = async (
   db: DatabaseAdapter,
   currentUserId: string,
   workspaceId: string,
-  input: InternalShareCreateInput,
+  input: { userId?: string; username?: string },
 ) => {
   const row = input.userId
     ? await db.prepare(
@@ -252,6 +269,42 @@ const resolveRecipientUser = async (
   }
   return row;
 };
+
+export const resolveRecipientUsers = async (
+  db: DatabaseAdapter,
+  currentUserId: string,
+  workspaceId: string,
+  userIds: string[],
+) => {
+  const uniqueIds = [...new Set(userIds)];
+  if (uniqueIds.length === 0) return [];
+  const rows = await db.prepare(
+    `SELECT u.id, u.username, u.display_name,
+            MAX(CASE WHEN wm.workspace_id = ? THEN 1 ELSE 0 END) AS in_current_workspace
+     FROM users u
+     INNER JOIN workspace_members wm ON wm.user_id = u.id
+     WHERE u.id IN (SELECT value FROM json_each(?)) AND u.is_disabled = 0
+     GROUP BY u.id, u.username, u.display_name`,
+  ).bind(workspaceId, JSON.stringify(uniqueIds)).all<RecipientRow & { in_current_workspace: number }>();
+  if (rows.results.length !== uniqueIds.length) {
+    throw new AppError("not_found", "Target user not found or disabled", 404);
+  }
+  if (rows.results.some((row) => row.id === currentUserId || row.in_current_workspace === 1)) {
+    throw new AppError("cannot_share_with_self", "Cannot share with your own account", 400);
+  }
+  return rows.results.map(({ id, username, display_name }) => ({ id, username, display_name }));
+};
+
+const mapInternalShareFields = (row: InternalShareRow) => ({
+  permission: row.permission,
+  expiresAt: row.expires_at,
+  viewCount: row.view_count ?? 0,
+  lastViewedAt: row.last_viewed_at,
+  trackViews: row.track_views === 1,
+  showLocation: row.show_location !== 0,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+});
 
 export const listInternalShareRecipients = async (
   db: DatabaseAdapter,
@@ -294,7 +347,7 @@ export const listMemoInternalShares = async (
   const rows = await db.prepare(
     `SELECT s.id, s.memo_id AS target_id, s.target_user_id, u.username AS target_username,
             u.display_name AS target_display_name, s.permission, s.expires_at,
-            s.view_count, s.last_viewed_at, s.created_at, s.updated_at
+            s.view_count, s.last_viewed_at, s.track_views, s.show_location, s.created_at, s.updated_at
      FROM internal_memo_shares s
      INNER JOIN users u ON u.id = s.target_user_id
      WHERE s.memo_id = ? AND s.workspace_id = ? AND u.is_disabled = 0
@@ -307,12 +360,7 @@ export const listMemoInternalShares = async (
     targetUserId: row.target_user_id,
     targetUsername: row.target_username,
     targetDisplayName: row.target_display_name,
-    permission: row.permission,
-    expiresAt: row.expires_at,
-    viewCount: row.view_count ?? 0,
-    lastViewedAt: row.last_viewed_at,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    ...mapInternalShareFields(row),
   }));
 };
 
@@ -337,28 +385,35 @@ export const grantMemoInternalShare = async (
   const id = createId("ish");
   const permission = input.permission ?? "read";
   const expiresAt = normalizeInternalShareExpiry(input.expiresAt);
+  const trackViews = input.trackViews ?? false;
+  const showLocation = input.showLocation ?? true;
 
   await db.prepare(
     `INSERT INTO internal_memo_shares (
-       id, memo_id, workspace_id, target_user_id, permission, expires_at, created_by, created_at, updated_at
+       id, memo_id, workspace_id, target_user_id, permission, expires_at, track_views, show_location,
+       created_by, created_at, updated_at
      )
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(memo_id, target_user_id) DO UPDATE SET
        permission = excluded.permission,
        expires_at = excluded.expires_at,
+       track_views = excluded.track_views,
+       show_location = excluded.show_location,
        updated_at = excluded.updated_at`,
-  ).bind(id, memoId, workspaceId, recipient.id, permission, expiresAt, actor.actorId, now, now).run();
+  ).bind(id, memoId, workspaceId, recipient.id, permission, expiresAt, Number(trackViews), Number(showLocation), actor.actorId, now, now).run();
 
   await audit(db, actor.actorType, actor.actorId, "internal_memo_share.grant", "memo", memoId, {
     targetUserId: recipient.id,
     permission,
     expiresAt,
+    trackViews,
+    showLocation,
   });
 
   const saved = await db.prepare(
     `SELECT s.id, s.memo_id AS target_id, s.target_user_id, u.username AS target_username,
             u.display_name AS target_display_name, s.permission, s.expires_at,
-            s.view_count, s.last_viewed_at, s.created_at, s.updated_at
+            s.view_count, s.last_viewed_at, s.track_views, s.show_location, s.created_at, s.updated_at
      FROM internal_memo_shares s
      INNER JOIN users u ON u.id = s.target_user_id
      WHERE s.memo_id = ? AND s.workspace_id = ? AND s.target_user_id = ?`,
@@ -371,12 +426,7 @@ export const grantMemoInternalShare = async (
     targetUserId: saved.target_user_id,
     targetUsername: saved.target_username,
     targetDisplayName: saved.target_display_name,
-    permission: saved.permission,
-    expiresAt: saved.expires_at,
-    viewCount: saved.view_count ?? 0,
-    lastViewedAt: saved.last_viewed_at,
-    createdAt: saved.created_at,
-    updatedAt: saved.updated_at,
+    ...mapInternalShareFields(saved),
   };
 };
 
@@ -415,7 +465,7 @@ export const listNotebookInternalShares = async (
   const rows = await db.prepare(
     `SELECT s.id, s.notebook_id AS target_id, s.target_user_id, u.username AS target_username,
             u.display_name AS target_display_name, s.permission, s.expires_at,
-            s.view_count, s.last_viewed_at, s.created_at, s.updated_at
+            s.view_count, s.last_viewed_at, s.track_views, s.show_location, s.created_at, s.updated_at
      FROM internal_notebook_shares s
      INNER JOIN users u ON u.id = s.target_user_id
      WHERE s.notebook_id = ? AND s.workspace_id = ? AND u.is_disabled = 0
@@ -428,12 +478,7 @@ export const listNotebookInternalShares = async (
     targetUserId: row.target_user_id,
     targetUsername: row.target_username,
     targetDisplayName: row.target_display_name,
-    permission: row.permission,
-    expiresAt: row.expires_at,
-    viewCount: row.view_count ?? 0,
-    lastViewedAt: row.last_viewed_at,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    ...mapInternalShareFields(row),
   }));
 };
 
@@ -455,28 +500,35 @@ export const grantNotebookInternalShare = async (
   const id = createId("inb");
   const permission = input.permission ?? "read";
   const expiresAt = normalizeInternalShareExpiry(input.expiresAt);
+  const trackViews = input.trackViews ?? false;
+  const showLocation = input.showLocation ?? true;
 
   await db.prepare(
     `INSERT INTO internal_notebook_shares (
-       id, notebook_id, workspace_id, target_user_id, permission, expires_at, created_by, created_at, updated_at
+       id, notebook_id, workspace_id, target_user_id, permission, expires_at, track_views, show_location,
+       created_by, created_at, updated_at
      )
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(notebook_id, target_user_id) DO UPDATE SET
        permission = excluded.permission,
        expires_at = excluded.expires_at,
+       track_views = excluded.track_views,
+       show_location = excluded.show_location,
        updated_at = excluded.updated_at`,
-  ).bind(id, notebookId, workspaceId, recipient.id, permission, expiresAt, actor.actorId, now, now).run();
+  ).bind(id, notebookId, workspaceId, recipient.id, permission, expiresAt, Number(trackViews), Number(showLocation), actor.actorId, now, now).run();
 
   await audit(db, actor.actorType, actor.actorId, "internal_notebook_share.grant", "notebook", notebookId, {
     targetUserId: recipient.id,
     permission,
     expiresAt,
+    trackViews,
+    showLocation,
   });
 
   const saved = await db.prepare(
     `SELECT s.id, s.notebook_id AS target_id, s.target_user_id, u.username AS target_username,
             u.display_name AS target_display_name, s.permission, s.expires_at,
-            s.view_count, s.last_viewed_at, s.created_at, s.updated_at
+            s.view_count, s.last_viewed_at, s.track_views, s.show_location, s.created_at, s.updated_at
      FROM internal_notebook_shares s
      INNER JOIN users u ON u.id = s.target_user_id
      WHERE s.notebook_id = ? AND s.workspace_id = ? AND s.target_user_id = ?`,
@@ -489,12 +541,7 @@ export const grantNotebookInternalShare = async (
     targetUserId: saved.target_user_id,
     targetUsername: saved.target_username,
     targetDisplayName: saved.target_display_name,
-    permission: saved.permission,
-    expiresAt: saved.expires_at,
-    viewCount: saved.view_count ?? 0,
-    lastViewedAt: saved.last_viewed_at,
-    createdAt: saved.created_at,
-    updatedAt: saved.updated_at,
+    ...mapInternalShareFields(saved),
   };
 };
 
@@ -620,19 +667,14 @@ const mapInternalAssetShare = (row: InternalAssetShareRow): InternalAssetShare =
   targetUserId: row.target_user_id,
   targetUsername: row.target_username,
   targetDisplayName: row.target_display_name,
-  permission: row.permission,
-  expiresAt: row.expires_at,
-  viewCount: row.view_count ?? 0,
-  lastViewedAt: row.last_viewed_at,
-  createdAt: row.created_at,
-  updatedAt: row.updated_at,
+  ...mapInternalShareFields(row),
 });
 
 const internalAssetShareSelect = `
   SELECT s.id, COALESCE(s.resource_id, s.folder_id) AS target_id,
          s.resource_id, s.folder_id, s.target_user_id,
          u.username AS target_username, u.display_name AS target_display_name,
-         s.permission, s.expires_at, s.view_count, s.last_viewed_at, s.created_at, s.updated_at
+         s.permission, s.expires_at, s.view_count, s.last_viewed_at, s.track_views, s.show_location, s.created_at, s.updated_at
   FROM internal_asset_shares s
   INNER JOIN users u ON u.id = s.target_user_id`;
 
@@ -670,15 +712,19 @@ export const grantAssetInternalShare = async (
   const folderId = kind === "folder" ? targetId : null;
   const permission = input.permission ?? "read";
   const expiresAt = normalizeInternalShareExpiry(input.expiresAt);
+  const trackViews = input.trackViews ?? false;
+  const showLocation = input.showLocation ?? true;
 
   await db.prepare(
     `INSERT INTO internal_asset_shares (
        id, workspace_id, resource_id, folder_id, target_user_id, permission,
-       expires_at, created_by, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       expires_at, track_views, show_location, created_by, created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT DO UPDATE SET
        permission = excluded.permission,
        expires_at = excluded.expires_at,
+       track_views = excluded.track_views,
+       show_location = excluded.show_location,
        updated_at = excluded.updated_at`,
   ).bind(
     id,
@@ -688,6 +734,8 @@ export const grantAssetInternalShare = async (
     recipient.id,
     permission,
     expiresAt,
+    Number(trackViews),
+    Number(showLocation),
     actor.actorId,
     now,
     now,
@@ -700,7 +748,7 @@ export const grantAssetInternalShare = async (
     `${target.auditPrefix}.grant`,
     target.entityType,
     targetId,
-    { targetUserId: recipient.id, permission, expiresAt },
+    { targetUserId: recipient.id, permission, expiresAt, trackViews, showLocation },
   );
 
   const saved = await db.prepare(
@@ -737,6 +785,247 @@ export const revokeAssetInternalShare = async (
     { targetUserId },
   );
   return true;
+};
+
+type BatchInternalShareTargetRow = {
+  kind: InternalShareBatchTarget["kind"];
+  target_id: string;
+  target_exists: number;
+  share_id: string | null;
+  created_by: string | null;
+  permission: InternalSharePermission | null;
+  expires_at: string | null;
+  track_views: number | null;
+  show_location: number | null;
+};
+
+const batchTargetKey = (target: Pick<InternalShareBatchTarget, "kind" | "targetId">) =>
+  `${target.kind}:${target.targetId}`;
+
+const batchTargetMeta = (kind: InternalShareBatchTarget["kind"]) => {
+  if (kind === "memo") {
+    return {
+      table: "internal_memo_shares",
+      column: "memo_id",
+      entityType: "memo",
+      grantAction: "internal_memo_share.grant",
+      revokeAction: "internal_memo_share.revoke",
+      createPrefix: "ish",
+    } as const;
+  }
+  if (kind === "notebook") {
+    return {
+      table: "internal_notebook_shares",
+      column: "notebook_id",
+      entityType: "notebook",
+      grantAction: "internal_notebook_share.grant",
+      revokeAction: "internal_notebook_share.revoke",
+      createPrefix: "inb",
+    } as const;
+  }
+  return {
+    table: "internal_asset_shares",
+    column: kind === "resource" ? "resource_id" : "folder_id",
+    entityType: kind === "resource" ? "resource" : "resource_folder",
+    grantAction: kind === "resource" ? "internal_resource_share.grant" : "internal_folder_share.grant",
+    revokeAction: kind === "resource" ? "internal_resource_share.revoke" : "internal_folder_share.revoke",
+    createPrefix: "ias",
+  } as const;
+};
+
+export const batchInternalShares = async (
+  db: DatabaseAdapter,
+  workspaceId: string,
+  currentUserId: string,
+  input: InternalShareBatchInput,
+  actor: AuditActor,
+): Promise<InternalShareBatchResponse> => {
+  const targets = [...new Map(input.targets.map((target) => [batchTargetKey(target), target])).values()];
+  if (targets.length === 0) return { action: input.action, changed: 0, skipped: 0, results: [] };
+  const recipient = input.action === "grant"
+    ? await resolveRecipientUser(db, currentUserId, workspaceId, input)
+    : await db.prepare("SELECT id FROM users WHERE id = ? AND is_disabled = 0")
+      .bind(input.userId ?? "").first<{ id: string }>();
+  if (!recipient) throw new AppError("not_found", "Target user not found or disabled", 404);
+
+  const rows = await db.prepare(
+    `WITH requested(kind, target_id) AS (
+       SELECT json_extract(value, '$.kind'), json_extract(value, '$.targetId')
+       FROM json_each(?)
+     )
+     SELECT q.kind, q.target_id,
+            CASE q.kind
+              WHEN 'memo' THEN m.id IS NOT NULL
+              WHEN 'notebook' THEN n.id IS NOT NULL
+              WHEN 'resource' THEN r.id IS NOT NULL
+              WHEN 'folder' THEN f.id IS NOT NULL
+              ELSE 0
+            END AS target_exists,
+            COALESCE(ims.id, ins.id, ias.id) AS share_id,
+            COALESCE(ims.created_by, ins.created_by, ias.created_by) AS created_by,
+            COALESCE(ims.permission, ins.permission, ias.permission) AS permission,
+            COALESCE(ims.expires_at, ins.expires_at, ias.expires_at) AS expires_at,
+            COALESCE(ims.track_views, ins.track_views, ias.track_views) AS track_views,
+            COALESCE(ims.show_location, ins.show_location, ias.show_location) AS show_location
+     FROM requested q
+     LEFT JOIN memos m
+       ON q.kind = 'memo' AND m.id = q.target_id AND m.workspace_id = ? AND m.is_deleted = 0
+     LEFT JOIN internal_memo_shares ims
+       ON q.kind = 'memo' AND ims.memo_id = q.target_id AND ims.workspace_id = ? AND ims.target_user_id = ?
+     LEFT JOIN notebooks n
+       ON q.kind = 'notebook' AND n.id = q.target_id AND n.workspace_id = ? AND n.is_deleted = 0
+     LEFT JOIN internal_notebook_shares ins
+       ON q.kind = 'notebook' AND ins.notebook_id = q.target_id AND ins.workspace_id = ? AND ins.target_user_id = ?
+     LEFT JOIN resources r
+       ON q.kind = 'resource' AND r.id = q.target_id AND r.workspace_id = ? AND r.is_deleted = 0
+     LEFT JOIN resource_folders f
+       ON q.kind = 'folder' AND f.id = q.target_id AND f.workspace_id = ? AND f.deleted_at IS NULL
+     LEFT JOIN internal_asset_shares ias
+       ON ias.workspace_id = ? AND ias.target_user_id = ?
+      AND ((q.kind = 'resource' AND ias.resource_id = q.target_id)
+        OR (q.kind = 'folder' AND ias.folder_id = q.target_id))`,
+  ).bind(
+    JSON.stringify(targets),
+    workspaceId,
+    workspaceId,
+    recipient.id,
+    workspaceId,
+    workspaceId,
+    recipient.id,
+    workspaceId,
+    workspaceId,
+    workspaceId,
+    recipient.id,
+  ).all<BatchInternalShareTargetRow>();
+  const stateByKey = new Map(rows.results.map((row) => [batchTargetKey({
+    kind: row.kind,
+    targetId: row.target_id,
+  }), row]));
+  if (rows.results.some((row) => row.share_id && row.created_by && row.created_by !== currentUserId)) {
+    throw new AppError("forbidden", "You can only manage shares you created", 403);
+  }
+
+  const expiresAt = input.action === "grant" ? normalizeInternalShareExpiry(input.expiresAt) : null;
+  const permission = input.permission ?? "read";
+  const trackViews = input.trackViews ?? false;
+  const showLocation = input.showLocation ?? true;
+  const now = isoNow();
+  const statements: ReturnType<DatabaseAdapter["prepare"]>[] = [];
+  const results: InternalShareBatchResponse["results"] = [];
+
+  for (const target of targets) {
+    const key = batchTargetKey(target);
+    const state = stateByKey.get(key);
+    if (!state?.target_exists) {
+      results.push({ ...target, status: "missing", targetKey: key });
+      continue;
+    }
+    if (input.action === "revoke") {
+      if (!state.share_id) {
+        results.push({ ...target, status: "skipped", targetKey: key });
+        continue;
+      }
+      const meta = batchTargetMeta(target.kind);
+      statements.push(db.prepare(`DELETE FROM ${meta.table} WHERE id = ? AND workspace_id = ?`)
+        .bind(state.share_id, workspaceId));
+      statements.push(auditStatement(
+        db,
+        actor.actorType,
+        actor.actorId,
+        meta.revokeAction,
+        meta.entityType,
+        target.targetId,
+        { targetUserId: recipient.id },
+      ));
+      results.push({ ...target, status: "revoked", targetKey: key });
+      continue;
+    }
+
+    const unchanged = state.share_id
+      && state.permission === permission
+      && state.expires_at === expiresAt
+      && state.track_views === Number(trackViews)
+      && state.show_location === Number(showLocation);
+    if (unchanged) {
+      results.push({ ...target, status: "skipped", targetKey: key });
+      continue;
+    }
+
+    const meta = batchTargetMeta(target.kind);
+    if (state.share_id) {
+      statements.push(db.prepare(
+        `UPDATE ${meta.table}
+         SET permission = ?, expires_at = ?, track_views = ?, show_location = ?, updated_at = ?
+         WHERE id = ? AND workspace_id = ?`,
+      ).bind(
+        permission,
+        expiresAt,
+        Number(trackViews),
+        Number(showLocation),
+        now,
+        state.share_id,
+        workspaceId,
+      ));
+    } else if (target.kind === "resource" || target.kind === "folder") {
+      statements.push(db.prepare(
+        `INSERT INTO internal_asset_shares (
+           id, workspace_id, resource_id, folder_id, target_user_id, permission,
+           expires_at, track_views, show_location, created_by, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(
+        createId(meta.createPrefix),
+        workspaceId,
+        target.kind === "resource" ? target.targetId : null,
+        target.kind === "folder" ? target.targetId : null,
+        recipient.id,
+        permission,
+        expiresAt,
+        Number(trackViews),
+        Number(showLocation),
+        actor.actorId,
+        now,
+        now,
+      ));
+    } else {
+      statements.push(db.prepare(
+        `INSERT INTO ${meta.table} (
+           id, ${meta.column}, workspace_id, target_user_id, permission,
+           expires_at, track_views, show_location, created_by, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(
+        createId(meta.createPrefix),
+        target.targetId,
+        workspaceId,
+        recipient.id,
+        permission,
+        expiresAt,
+        Number(trackViews),
+        Number(showLocation),
+        actor.actorId,
+        now,
+        now,
+      ));
+    }
+    statements.push(auditStatement(
+      db,
+      actor.actorType,
+      actor.actorId,
+      meta.grantAction,
+      meta.entityType,
+      target.targetId,
+      { targetUserId: recipient.id, permission, expiresAt, trackViews, showLocation },
+    ));
+    results.push({ ...target, status: "granted", targetKey: key });
+  }
+
+  if (statements.length > 0) await db.batch(statements);
+  const changed = results.filter((item) => item.status === "granted" || item.status === "revoked").length;
+  return {
+    action: input.action,
+    changed,
+    skipped: results.length - changed,
+    results,
+  };
 };
 
 export const getSharedWithMeAssetResourceRow = async (
@@ -798,6 +1087,11 @@ type SharedAssetFolderRow = {
   updated_at: string;
 };
 
+type SharedAssetFolderAccessRow = SharedAssetFolderRow & {
+  share_root_folder_id: string;
+  show_location: number;
+};
+
 type SharedAssetFolderCountRow = {
   id: string;
   parent_id: string | null;
@@ -846,39 +1140,44 @@ type SharedAssetListRow = {
   folder_updated_at: string | null;
 };
 
-const sharedAssetFolderAccessSql = `EXISTS (
-  WITH RECURSIVE ancestors(id, parent_id, workspace_id, depth) AS (
-    SELECT f0.id, f0.parent_id, f0.workspace_id, 0
-    FROM resource_folders f0
-    WHERE f0.id = f.id AND f0.workspace_id = f.workspace_id AND f0.deleted_at IS NULL
-    UNION ALL
-    SELECT p.id, p.parent_id, p.workspace_id, a.depth + 1
-    FROM resource_folders p
-    INNER JOIN ancestors a ON p.id = a.parent_id AND p.workspace_id = a.workspace_id
-    WHERE p.deleted_at IS NULL AND a.depth < ${MAX_SHARED_ASSET_FOLDER_DEPTH}
-  )
-  SELECT 1
-  FROM ancestors a
-  INNER JOIN internal_asset_shares ias
-    ON ias.folder_id = a.id
-    AND ias.workspace_id = a.workspace_id
-    AND ias.target_user_id = ?
-    AND (ias.expires_at IS NULL OR ias.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-)`;
 
 const getSharedWithMeAssetFolderRow = async (
   db: DatabaseAdapter,
   targetUserId: string,
   viewerWorkspaceId: string,
   folderId: string,
-): Promise<SharedAssetFolderRow | null> => db.prepare(
-  `SELECT f.id, f.workspace_id, f.parent_id, f.name, f.revision, f.created_at, f.updated_at
+): Promise<SharedAssetFolderAccessRow | null> => db.prepare(
+  `WITH RECURSIVE ancestors(id, parent_id, workspace_id, depth) AS (
+     SELECT f0.id, f0.parent_id, f0.workspace_id, 0
+     FROM resource_folders f0
+     WHERE f0.id = ? AND f0.workspace_id <> ? AND f0.deleted_at IS NULL
+     UNION ALL
+     SELECT p.id, p.parent_id, p.workspace_id, a.depth + 1
+     FROM resource_folders p
+     INNER JOIN ancestors a ON p.id = a.parent_id AND p.workspace_id = a.workspace_id
+     WHERE p.deleted_at IS NULL AND a.depth < ${MAX_SHARED_ASSET_FOLDER_DEPTH}
+   )
+   SELECT f.id, f.workspace_id, f.parent_id, f.name, f.revision, f.created_at, f.updated_at,
+          a.id AS share_root_folder_id, ias.show_location
    FROM resource_folders f
    INNER JOIN users tu ON tu.id = ? AND tu.is_disabled = 0
+   INNER JOIN ancestors a ON a.workspace_id = f.workspace_id
+   INNER JOIN internal_asset_shares ias
+     ON ias.folder_id = a.id
+    AND ias.workspace_id = a.workspace_id
+    AND ias.target_user_id = ?
+    AND (ias.expires_at IS NULL OR ias.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
    WHERE f.id = ? AND f.workspace_id <> ? AND f.deleted_at IS NULL
-     AND ${sharedAssetFolderAccessSql}
+   ORDER BY a.depth ASC, ias.updated_at DESC
    LIMIT 1`,
-).bind(targetUserId, folderId, viewerWorkspaceId, targetUserId).first<SharedAssetFolderRow>();
+).bind(folderId, viewerWorkspaceId, targetUserId, targetUserId, folderId, viewerWorkspaceId)
+  .first<SharedAssetFolderAccessRow>();
+
+const clipSharedFolderPath = <T extends { id: string }>(path: T[], rootId: string | null | undefined) => {
+  if (!rootId) return [];
+  const rootIndex = path.findIndex((item) => item.id === rootId);
+  return rootIndex >= 0 ? path.slice(rootIndex) : [];
+};
 
 export const listSharedWithMeAssets = async (
   db: DatabaseAdapter,
@@ -1103,7 +1402,8 @@ export const listSharedWithMeAssets = async (
   const shareIds = Array.from(new Set(page.map((row) => row.share_id).filter(Boolean)));
   const shareRows = shareIds.length > 0
     ? await db.prepare(
-      `SELECT id, permission, expires_at, view_count, last_viewed_at
+      `SELECT id, permission, expires_at, view_count, last_viewed_at,
+              track_views, show_location, resource_id, folder_id
        FROM internal_asset_shares
        WHERE id IN (SELECT value FROM json_each(?))`,
     ).bind(JSON.stringify(shareIds)).all<{
@@ -1112,6 +1412,10 @@ export const listSharedWithMeAssets = async (
       expires_at: string | null;
       view_count: number;
       last_viewed_at: string | null;
+      track_views: number;
+      show_location: number;
+      resource_id: string | null;
+      folder_id: string | null;
     }>()
     : { results: [] };
   const shareMeta = new Map(shareRows.results.map((row) => [row.id, row]));
@@ -1127,7 +1431,10 @@ export const listSharedWithMeAssets = async (
       username: row.owner_username,
       displayName: row.owner_display_name,
     };
-    const path = row.path_folder_id ? paths.get(row.path_folder_id) ?? [] : [];
+    const fullPath = row.path_folder_id ? paths.get(row.path_folder_id) ?? [] : [];
+    const path = share?.show_location === 0
+      ? clipSharedFolderPath(fullPath, share.folder_id)
+      : fullPath;
     if (row.target_type === "folder") {
       return {
         id: row.result_id,
@@ -1139,6 +1446,8 @@ export const listSharedWithMeAssets = async (
         shareId: row.share_id,
         owner,
         sharedAt: row.shared_at,
+        trackViews: share?.track_views === 1,
+        showLocation: share?.show_location !== 0,
         ...internalShareCapabilities(share?.permission ?? "read", share?.expires_at ?? null),
         resource: null,
         folder: mapResourceFolder({
@@ -1186,6 +1495,8 @@ export const listSharedWithMeAssets = async (
       shareId: row.share_id,
       owner,
       sharedAt: row.shared_at,
+      trackViews: share?.track_views === 1,
+      showLocation: share?.show_location !== 0,
       ...internalShareCapabilities(share?.permission ?? "read", share?.expires_at ?? null),
       resource: mapResource(resourceRow),
       folder: null,
@@ -1237,7 +1548,7 @@ export const listSharedWithMeAssetFolderItems = async (
     binds.push(cursor.updatedAt, cursor.updatedAt, cursor.id);
   }
 
-  const [folders, rows, breadcrumb, recursiveCounts] = await Promise.all([
+  const [folders, rows, fullBreadcrumb, recursiveCounts] = await Promise.all([
     db.prepare(
       `SELECT id, workspace_id, parent_id, name, revision, created_at, updated_at
        FROM resource_folders
@@ -1281,6 +1592,9 @@ export const listSharedWithMeAssetFolderItems = async (
         .all<SharedAssetFolderCountRow>()
       : Promise.resolve(null),
   ]);
+  const breadcrumb = folder.show_location === 0
+    ? clipSharedFolderPath(fullBreadcrumb, folder.share_root_folder_id)
+    : fullBreadcrumb;
   const page = rows.results.slice(0, limit);
   const last = page[page.length - 1];
   const rootFolder = mapResourceFolder(folder);
@@ -1292,7 +1606,7 @@ export const listSharedWithMeAssetFolderItems = async (
   }]) ?? []);
   if (counts.size > 0) {
     const ordered = [...counts.entries()].sort((left, right) => right[1].depth - left[1].depth);
-    for (const [id, count] of ordered) {
+    for (const [, count] of ordered) {
       if (!count.parentId) continue;
       const parent = counts.get(count.parentId);
       if (!parent) continue;
@@ -1333,11 +1647,11 @@ export const listSharedWithMeNotebooks = async (
   const rows = await db.prepare(
     `WITH RECURSIVE tree(
        id, parent_id, workspace_id, name, sort_order, root_shared_notebook_id,
-       share_id, permission, expires_at, shared_at, owner_user_id, owner_username,
-       owner_display_name, depth
+       share_id, permission, expires_at, track_views, show_location, shared_at,
+       owner_user_id, owner_username, owner_display_name, depth
      ) AS (
        SELECT n.id, n.parent_id, n.workspace_id, n.name, n.sort_order, n.id,
-              ins.id, ins.permission, ins.expires_at, ins.created_at,
+              ins.id, ins.permission, ins.expires_at, ins.track_views, ins.show_location, ins.created_at,
               u.id, u.username, u.display_name, 0
        FROM internal_notebook_shares ins
        INNER JOIN users tu ON tu.id = ins.target_user_id AND tu.is_disabled = 0
@@ -1349,15 +1663,15 @@ export const listSharedWithMeNotebooks = async (
        UNION
 
        SELECT c.id, c.parent_id, c.workspace_id, c.name, c.sort_order, t.root_shared_notebook_id,
-              t.share_id, t.permission, t.expires_at, t.shared_at,
+              t.share_id, t.permission, t.expires_at, t.track_views, t.show_location, t.shared_at,
               t.owner_user_id, t.owner_username, t.owner_display_name, t.depth + 1
        FROM notebooks c
        INNER JOIN tree t ON c.parent_id = t.id AND c.workspace_id = t.workspace_id
        WHERE c.is_deleted = 0 AND t.depth < ?
      )
      SELECT id, parent_id, name, sort_order, root_shared_notebook_id,
-            share_id, permission, expires_at, shared_at, owner_user_id,
-            owner_username, owner_display_name, depth
+            share_id, permission, expires_at, track_views, show_location, shared_at,
+            owner_user_id, owner_username, owner_display_name, depth
      FROM tree
      ORDER BY depth ASC, shared_at DESC, sort_order ASC, name ASC`,
   ).bind(targetUserId, viewerWorkspaceId, MAX_NOTEBOOK_DEPTH).all<SharedNotebookTreeRow>();
@@ -1382,6 +1696,8 @@ export const listSharedWithMeNotebooks = async (
       displayName: row.owner_display_name,
     },
     sharedAt: row.shared_at,
+    trackViews: row.track_views === 1,
+    showLocation: row.show_location !== 0,
     ...internalShareCapabilities(row.permission, row.expires_at),
   }));
 };
@@ -1506,6 +1822,7 @@ export const listSharedWithMeMemos = async (
            u.id AS owner_user_id, u.username AS owner_username, u.display_name AS owner_display_name,
            ims.created_at AS direct_shared_at, ims.id AS direct_share_id,
            ims.permission AS direct_permission, ims.expires_at AS direct_expires_at,
+           ims.track_views AS direct_track_views, ims.show_location AS direct_show_location,
            m.updated_at AS share_sort_at
     FROM memos m
     INNER JOIN memo_contents mc ON mc.memo_id = m.id
@@ -1626,6 +1943,7 @@ export const getSharedWithMeMemoDetail = async (
             u.id AS owner_user_id, u.username AS owner_username, u.display_name AS owner_display_name,
             ims.created_at AS direct_shared_at, ims.id AS direct_share_id,
             ims.permission AS direct_permission, ims.expires_at AS direct_expires_at,
+            ims.track_views AS direct_track_views, ims.show_location AS direct_show_location,
             COALESCE(
               ims.created_at,
               (

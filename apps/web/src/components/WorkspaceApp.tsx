@@ -3777,7 +3777,7 @@ export const WorkspaceApp = ({
                   const sharedNotebook = sharedNotebooks.find((notebook) => (
                     notebook.id === id || notebook.rootSharedNotebookId === id
                   ));
-                  if (sharedNotebook && !sharedNotebook.expired) {
+                  if (sharedNotebook && !sharedNotebook.expired && sharedNotebook.trackViews) {
                     void api.recordSharedWithMeView({
                       kind: "notebook",
                       shareId: sharedNotebook.shareId,
@@ -3850,9 +3850,10 @@ export const WorkspaceApp = ({
                   const sharedMemo = memos.find((item) => item.id === memoId) as (MemoSummary & {
                     shareSource?: "memo" | "notebook";
                     shareId?: string;
+                    trackViews?: boolean;
                     expired?: boolean;
                   }) | undefined;
-                  if (sharedMemo && !sharedMemo.expired && sharedMemo.shareId) {
+                  if (sharedMemo && !sharedMemo.expired && sharedMemo.shareId && sharedMemo.trackViews) {
                     void api.recordSharedWithMeView({
                       kind: sharedMemo.shareSource === "notebook" ? "notebook" : "note",
                       shareId: sharedMemo.shareId,

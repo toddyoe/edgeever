@@ -1,10 +1,11 @@
-import { InternalShareCreateSchema, SharedWithMeViewSchema } from "@edgeever/shared";
+import { InternalShareBatchSchema, InternalShareCreateSchema, SharedWithMeViewSchema } from "@edgeever/shared";
 import { zValidator } from "@hono/zod-validator";
 import type { Hono } from "hono";
 import type { AppContext, AppEnv } from "./api-context";
 import { AppError } from "./app-error";
 import { apiError, badRequest, notFound } from "./http-errors";
 import {
+  batchInternalShares,
   getSharedWithMeMemoDetail,
   getSharedWithMeSummary,
   grantAssetInternalShare,
@@ -192,6 +193,27 @@ export const registerInternalShareRoutes = (app: Hono<AppEnv>) => {
     }
   });
 
+  app.post(
+    "/api/v1/internal-shares/batch",
+    zValidator("json", InternalShareBatchSchema),
+    async (c) => {
+      const user = requireAuthenticatedUserId(c);
+      if (user instanceof Response) return user;
+      try {
+        const result = await batchInternalShares(
+          c.env.storage.db,
+          getWorkspaceId(c),
+          user.userId,
+          c.req.valid("json"),
+          getAuditActor(c),
+        );
+        c.header("Cache-Control", "private, no-store");
+        return c.json(result);
+      } catch (error) {
+        return handleServiceError(c, error);
+      }
+    },
+  );
   const registerInternalAssetShareRoutes = (
     path: string,
     kind: "resource" | "folder",
