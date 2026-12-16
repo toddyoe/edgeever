@@ -256,6 +256,35 @@ SELECT
   updated_at,
   deleted_at
 FROM named;
+-- Rebind upstream download credentials to the rebuilt resources table.
+CREATE TABLE resource_download_tokens_next (
+  id TEXT PRIMARY KEY NOT NULL,
+  workspace_id TEXT NOT NULL,
+  resource_id TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  actor_type TEXT NOT NULL CHECK (actor_type IN ('user', 'agent')),
+  actor_id TEXT,
+  api_token_id TEXT,
+  session_id TEXT,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+  FOREIGN KEY (resource_id) REFERENCES resources(id) ON DELETE CASCADE
+);
+INSERT INTO resource_download_tokens_next (
+  id, workspace_id, resource_id, token_hash, actor_type, actor_id,
+  api_token_id, session_id, created_at, expires_at
+)
+SELECT
+  id, workspace_id, resource_id, token_hash, actor_type, actor_id,
+  api_token_id, session_id, created_at, expires_at
+FROM resource_download_tokens;
+DROP TABLE resource_download_tokens;
+ALTER TABLE resource_download_tokens_next RENAME TO resource_download_tokens;
+CREATE INDEX idx_resource_download_tokens_expires_at
+  ON resource_download_tokens(expires_at);
+CREATE INDEX idx_resource_download_tokens_workspace
+  ON resource_download_tokens(workspace_id, expires_at);
 DROP TABLE resources_legacy;
 CREATE UNIQUE INDEX idx_resources_public_code
   ON resources(public_code);

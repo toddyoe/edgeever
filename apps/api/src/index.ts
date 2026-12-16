@@ -16,7 +16,6 @@ import {
   parseTableDocument,
   TABLE_ENGINE_SCHEMA_VERSION,
   resourceNameKey,
-  TABLE_VIEW_SCHEMA_VERSION,
 } from "@edgeever/shared";
 import { POSTER_RENDER_EVENTS_PATH } from "@edgeever/shared/poster-render-events";
 import { Hono } from "hono";

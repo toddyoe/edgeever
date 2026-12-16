@@ -18,7 +18,9 @@ const auth = { kind: "user", actorType: "user", actorId: "backup-test-user", use
 const installation = async ({ includeExportIndex = true, includeMemoIdIndex = true } = {}) => {
   const sqlite = new Database(":memory:");
   const migrations = globSync("migrations/*.sql").sort();
-  const libraryMigration = migrations.find((file) => file.endsWith("0118_attachment_library.sql"));
+  const libraryMigration = migrations.find((file) => file.endsWith("0123_attachment_library.sql"));
+  const libraryIndex = libraryMigration ? migrations.indexOf(libraryMigration) : -1;
+  const postLibraryMigrations = libraryIndex >= 0 ? migrations.slice(libraryIndex + 1) : [];
   const librarySql = libraryMigration ? readFileSync(libraryMigration, "utf8") : "";
   const libraryBackupTriggersOffset = librarySql.indexOf("CREATE TRIGGER trg_backup_resources_insert");
   const librarySchemaSql = libraryBackupTriggersOffset >= 0 ? librarySql.slice(0, libraryBackupTriggersOffset) : librarySql;
@@ -31,11 +33,13 @@ ${librarySql.slice(libraryBackupTriggersOffset)}`
   // Start with the existing schema and data, then upgrade it in place.
   for (const file of migrations.filter((file) => !file.endsWith("0080_backup_revision.sql")
     && file !== libraryMigration
+    && !postLibraryMigrations.includes(file)
     && (includeExportIndex || !file.endsWith("0085_export_cursor_index.sql"))
     && (includeMemoIdIndex || !file.endsWith("0086_memo_id_paging_index.sql")))) sqlite.exec(readFileSync(file, "utf8"));
   const directory = mkdtempSync(join(tmpdir(), "edgeever-backup-protocol-"));
   cleanups.push(() => { sqlite.close(); rmSync(directory, { recursive: true, force: true }); });
   if (librarySchemaSql) sqlite.exec(librarySchemaSql);
+  for (const file of postLibraryMigrations) sqlite.exec(readFileSync(file, "utf8"));
   const storage = createSelfHostedStorageAdapter(sqlite, directory);
   const inbox = sqlite.query("SELECT id FROM notebooks WHERE workspace_id = 'ws_default' AND slug = 'inbox'").get().id;
   const note = await createMemoRecord(storage.db, "ws_default", { notebookId: inbox, title: "Before upgrade", contentMarkdown: "original body", tags: ["backup"] }, auth, "owner");
