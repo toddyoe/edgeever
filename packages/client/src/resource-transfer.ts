@@ -1,4 +1,4 @@
-import { classifyAssetCategory, type JsonBackupMemo, type Resource } from "@edgeever/shared";
+import type { JsonBackupMemo, Resource } from "@edgeever/shared";
 import { ApiRequestError, isAbsoluteHttpUrl, type createRequestTransport } from "./request-transport";
 
 export const MAX_SINGLE_REQUEST_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -13,7 +13,7 @@ export type MultipartResourceUploadSource = {
   uploadId?: string | null;
   /** Optional known resource id associated with an existing upload session for completion recovery. */
   resourceId?: string | null;
-  /** When true, recover an already-committed resource via metadata if /complete response is lost. */
+  /** When true, verify and recover an already-committed resource if the upload response is lost. */
   recoverCompleted?: boolean;
   onUploadCreated?: (upload: ResourceUploadResponse["upload"]) => void | Promise<void>;
   /** Importers use this to distinguish an uncertain commit from a failed part. */
@@ -23,6 +23,7 @@ export type MultipartResourceUploadSource = {
 };
 
 export type ResourceUploadProgressOptions = {
+  recoverCompleted?: MultipartResourceUploadSource["recoverCompleted"];
   onUploadCreated?: MultipartResourceUploadSource["onUploadCreated"];
   onPartUploaded?: MultipartResourceUploadSource["onPartUploaded"];
   onCompleting?: MultipartResourceUploadSource["onCompleting"];
@@ -40,6 +41,11 @@ export type ResourceMetadataResponse = {
   updatedAt: string | null;
   createdAt?: string | null;
   sourceModifiedAt?: string | null;
+};
+
+export type ResourceUploadRecoveryResponse = {
+  resource: Resource;
+  originalFilename: string | null;
 };
 
 export type ResourceUploadResponse = {
@@ -103,44 +109,40 @@ export const createResourceTransfer = ({ send, request, throwRequestError }: Ret
       ? Math.max(0, byteSize - partSize * (partCount - 1))
       : partSize;
 
+  const normalizeUploadFilename = (filename: string) => filename
+    .trim()
+    .normalize("NFKC")
+    .replace(/[\\/]/g, "-")
+    // oxlint-disable-next-line no-control-regex -- mirrors server upload filename normalization
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .slice(0, 160);
+
   const tryRecoverCompletedResource = async (
-    memoId: string | null,
+    target: { memoId: string | null; folderId: string | null },
     resourceId: string | null | undefined,
     expected: { filename: string; mimeType: string; byteSize: number },
   ): Promise<ResourceResponse | null> => {
     if (!resourceId) return null;
     try {
-      const metadata = await getResourceMetadata(resourceId);
-      if (metadata.byteSize !== expected.byteSize) return null;
-      const listed = await request<{ resources: Resource[] }>("/api/v1/resources?limit=100").catch(() => null);
-      const matched = listed?.resources.find((item) => item.id === resourceId);
-      if (matched) {
-        return { resource: matched };
+      const recovery = await request<ResourceUploadRecoveryResponse>(
+        `/api/v1/resources/${encodeURIComponent(resourceId)}/upload-recovery`,
+      );
+      const resource = recovery.resource;
+      const expectedFilename = normalizeUploadFilename(expected.filename) || "attachment";
+      const storedFilename = normalizeUploadFilename(recovery.originalFilename ?? resource.filename ?? "");
+      if (
+        resource.byteSize !== expected.byteSize
+        || (resource.mimeType ?? "application/octet-stream") !== expected.mimeType
+        || storedFilename !== expectedFilename
+      ) {
+        return null;
       }
-      const timestamp = metadata.updatedAt ?? new Date().toISOString();
-      return {
-        resource: {
-          id: resourceId,
-          publicCode: "",
-          workspaceId: "",
-          folderId: "",
-          memoId,
-          originalMemoId: null,
-          kind: expected.mimeType.startsWith("image/") ? "image" : "attachment",
-          assetCategory: classifyAssetCategory(expected.mimeType, expected.filename),
-          mimeType: expected.mimeType,
-          filename: expected.filename,
-          byteSize: metadata.byteSize,
-          sha256: null,
-          width: null,
-          height: null,
-          createdAt: timestamp,
-          updatedAt: timestamp,
-          url: `/api/v1/resources/${encodeURIComponent(resourceId)}/blob`,
-          revision: 1,
-          editable: false,
-        },
-      };
+      if (target.memoId) {
+        if (resource.memoId !== target.memoId) return null;
+      } else if (resource.folderId !== target.folderId || resource.memoId !== null) {
+        return null;
+      }
+      return { resource };
     } catch {
       return null;
     }
@@ -174,11 +176,11 @@ export const createResourceTransfer = ({ send, request, throwRequestError }: Ret
         }
       } catch (error) {
         if (source.recoverCompleted && error instanceof ApiRequestError && error.status === 404 && source.resourceId) {
-          const recovered = await tryRecoverCompletedResource(memoId, source.resourceId, {
-            filename,
-            mimeType,
-            byteSize: source.byteSize,
-          });
+          const recovered = await tryRecoverCompletedResource(
+            { memoId, folderId },
+            source.resourceId,
+            { filename, mimeType, byteSize: source.byteSize },
+          );
           if (recovered) {
             source.onPartUploaded?.(source.byteSize, source.byteSize);
             return recovered;
@@ -192,19 +194,39 @@ export const createResourceTransfer = ({ send, request, throwRequestError }: Ret
     }
 
     if (!upload) {
-      const sourceModifiedAt = normalizeSourceModifiedAt(source.sourceModifiedAt);
-      const created = await request<ResourceUploadResponse>(
-        endpoint,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            filename,
-            mimeType,
-            byteSize: source.byteSize,
-            ...(sourceModifiedAt ? { sourceModifiedAt } : {}),
-          }),
-        },
-      );
+      let created: ResourceUploadResponse;
+      try {
+        created = await request<ResourceUploadResponse>(
+          endpoint,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              filename,
+              mimeType,
+              byteSize: source.byteSize,
+              ...(source.resourceId ? { resourceId: source.resourceId } : {}),
+            }),
+          },
+        );
+      } catch (error) {
+        if (
+          source.recoverCompleted
+          && source.resourceId
+          && error instanceof ApiRequestError
+          && error.status === 409
+        ) {
+          const recovered = await tryRecoverCompletedResource(
+            { memoId, folderId },
+            source.resourceId,
+            { filename, mimeType, byteSize: source.byteSize },
+          );
+          if (recovered) {
+            source.onPartUploaded?.(source.byteSize, source.byteSize);
+            return recovered;
+          }
+        }
+        throw error;
+      }
       upload = created.upload;
       await source.onUploadCreated?.(upload);
     }
@@ -255,12 +277,17 @@ export const createResourceTransfer = ({ send, request, throwRequestError }: Ret
           { method: "POST", body: JSON.stringify({}) },
         );
       } catch (completeError) {
-        if (source.recoverCompleted && isRetryableTransferError(completeError)) {
-          const recovered = await tryRecoverCompletedResource(memoId, upload.resourceId, {
-            filename,
-            mimeType,
-            byteSize: source.byteSize,
-          });
+        const canRecoverComplete = isRetryableTransferError(completeError)
+          || (
+            completeError instanceof ApiRequestError
+            && (completeError.status === 404 || completeError.status === 409)
+          );
+        if (source.recoverCompleted && canRecoverComplete) {
+          const recovered = await tryRecoverCompletedResource(
+            { memoId, folderId },
+            upload.resourceId,
+            { filename, mimeType, byteSize: source.byteSize },
+          );
           if (recovered) {
             return recovered;
           }
@@ -297,6 +324,7 @@ export const createResourceTransfer = ({ send, request, throwRequestError }: Ret
       sourceModifiedAt: normalizeSourceModifiedAt(options?.sourceModifiedAt) ?? readFileSourceModifiedAt(file),
       uploadId: options?.uploadId,
       resourceId: options?.resourceId,
+      recoverCompleted: options?.recoverCompleted ?? Boolean(options?.resourceId),
       onUploadCreated: options?.onUploadCreated,
       onPartUploaded: options?.onPartUploaded,
       onCompleting: options?.onCompleting,
@@ -316,6 +344,7 @@ export const createResourceTransfer = ({ send, request, throwRequestError }: Ret
       byteSize: file.size,
       uploadId: options?.uploadId,
       resourceId: options?.resourceId,
+      recoverCompleted: options?.recoverCompleted ?? Boolean(options?.resourceId),
       onUploadCreated: options?.onUploadCreated,
       onPartUploaded: options?.onPartUploaded,
       onCompleting: options?.onCompleting,
@@ -462,9 +491,8 @@ export const createResourceTransfer = ({ send, request, throwRequestError }: Ret
           : "attachment";
         form.append("file", file, filename);
       }
-      if (sourceModifiedAt && !form.has("sourceModifiedAt")) {
-        form.append("sourceModifiedAt", sourceModifiedAt);
-      }
+      const resourceId = options?.resourceId?.trim();
+      if (resourceId && !form.has("resourceId")) form.append("resourceId", resourceId);
       return request<ResourceResponse>(`/api/v1/memos/${encodeURIComponent(memoId)}/resources`, {
         method: "POST",
         body: form,
@@ -482,6 +510,8 @@ export const createResourceTransfer = ({ send, request, throwRequestError }: Ret
           : "attachment";
         form.append("file", file, filename);
       }
+      const resourceId = options?.resourceId?.trim();
+      if (resourceId && !form.has("resourceId")) form.append("resourceId", resourceId);
       return request<ResourceResponse>(`/api/v1/assets/folders/${encodeURIComponent(folderId)}/files`, {
         method: "POST",
         body: form,
