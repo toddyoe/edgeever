@@ -5,6 +5,7 @@ import { App, warmWebWorkspace } from "./app/App";
 import { beginAppBootstrap, getOrCreateReactRoot, isCurrentAppBootstrap } from "./lib/react-root";
 import { isWorkspaceNavigation } from "./lib/workspace-route";
 import { bootstrapI18n } from "./i18n";
+import { emitPwaUpdateNotice } from "./lib/pwa-update-notice";
 import { installChunkLoadRecovery } from "./lib/chunk-load-recovery";
 import { withEnvironmentTitlePrefix } from "./lib/environment-title";
 import { initializeTheme, ThemeProvider } from "./components/ThemeProvider";
