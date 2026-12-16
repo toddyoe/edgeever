@@ -64,6 +64,8 @@ import type {
   ShareManagementKind,
   ShareManagementRecord,
   ShareManagementResponse,
+  ShareManagementBatchCancelResponse,
+  ShareManagementCancelItem,
   ShareManagementCounts,
   ShareManagementSection,
   ShareManagementSectionQuery,
@@ -748,6 +750,11 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       `/api/v1/share-management/outgoing/${kind}/${encodeURIComponent(contentId)}?method=${method}`,
       { method: "DELETE" },
     ),
+    cancelShareManagementBatch: (items: ShareManagementCancelItem[]) =>
+      request<ShareManagementBatchCancelResponse>("/api/v1/share-management/outgoing/batch-cancel", {
+        method: "POST",
+        body: JSON.stringify({ items }),
+      }),
 
     transferShareManagement: (input: ShareManagementTransferInput) =>
       request<ShareManagementTransferResponse>("/api/v1/share-management/transfers", {
