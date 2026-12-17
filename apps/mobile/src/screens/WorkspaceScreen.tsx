@@ -1210,7 +1210,7 @@ export const WorkspaceScreen = ({
       }
 
       const response = await client.createMemoShare(memo.id);
-      const shareUrl = `${session.baseUrl.replace(/\/+$/, "")}/share/${encodeURIComponent(response.share.token)}`;
+      const shareUrl = `${session.baseUrl.replace(/\/+$/, "")}/share/note/${encodeURIComponent(response.share.slug ?? response.share.token)}`;
       const shareTitle = localizeUntitledMemoTitle(memo.title, resolvedLocale);
       await NativeShare.share({
         message: `${shareTitle}\n${shareUrl}`,
