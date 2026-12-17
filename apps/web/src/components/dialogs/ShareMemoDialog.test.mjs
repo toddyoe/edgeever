@@ -18,11 +18,9 @@ describe("ShareMemoDialog raw markdown link support", () => {
       const url = getPublicShareUrl("my-custom-note");
       expect(url).toBe("/share/note/my-custom-note");
       expect(`${url}.md`).toBe("/share/note/my-custom-note.md");
-      expect(getPublicRawShareUrl("my-custom-note")).toBe("/share/note/my-custom-note/raw");
 
       globalThis.window = { location: { origin: "https://notes.example.com" } };
       expect(getPublicShareUrl("我的笔记")).toBe(`https://notes.example.com/share/note/${encodeURIComponent("我的笔记")}`);
-      expect(getPublicRawShareUrl("我的笔记")).toBe(`https://notes.example.com/share/note/${encodeURIComponent("我的笔记")}/raw`);
     } finally {
       if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
       else delete globalThis.window;

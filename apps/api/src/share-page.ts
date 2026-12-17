@@ -2,13 +2,14 @@ import { getMemoDisplayTitle } from "@edgeever/shared/memo-title";
 import {
   isLegacyShareToken,
   isResolvableMemoShareSegment,
+  publicNoteSharePath,
 } from "@edgeever/shared/share-address";
 import { PUBLIC_PAGE_HEADERS, PUBLIC_PAGE_ROBOTS } from "@edgeever/shared/public-page-headers";
 import { isMemoShareExpired, recordMemoShareView } from "./memo-share-access";
 import { buildPublicShareReportHref, normalizeHttpOrigin } from "./instance-policy";
 import type { DatabaseAdapter } from "./storage-contract";
 
-const SHARE_PAGE_PATH = /^\/share\/([^/]+?)(\.md)?\/?$/;
+const SHARE_PAGE_PATH = /^\/share\/(?:(note)\/)?([^/]+?)(\.md)?\/?$/;
 
 type SharePageRow = {
   title: string | null;
@@ -62,7 +63,7 @@ export const resolveMemoShareToken = async (db: DatabaseAdapter, value: string) 
   return row?.token ?? null;
 };
 
-/** Canonical `/share/note/...` links, `/raw` content links, and legacy note aliases. */
+/** Canonical `/share/note/...` links and legacy single-segment note links. */
 export const parsePublicMemoSharePagePath = (pathname: string): PublicMemoSharePageTarget | null => {
   let path = pathname;
   try {
@@ -73,7 +74,7 @@ export const parsePublicMemoSharePagePath = (pathname: string): PublicMemoShareP
   const match = SHARE_PAGE_PATH.exec(path);
   const segment = match?.[2] ? normalizeMemoSharePathSegment(match[2]) : null;
   if (!segment) return null;
-  return { segment, markdown: Boolean(match?.[3]) };
+  return { segment, markdown: match![3] === ".md" };
 };
 
 export const isPublicMemoSharePagePath = (pathname: string) => parsePublicMemoSharePagePath(pathname) !== null;
@@ -170,7 +171,7 @@ export const renderPublicMemoSharePage = async (
     body = await readSharedMarkdown(db, row.workspace_id, row.memo_id, row.shared_table_revision);
   }
   const shareOrigin = normalizeHttpOrigin(options?.publicShareOrigin) ?? url.origin;
-  const rawUrl = `${shareOrigin}${publicNoteRawSharePath(target.segment)}`;
+  const markdownUrl = `${shareOrigin}${publicNoteSharePath(target.segment, { markdown: true })}`;
   const canonical = `${shareOrigin}${publicNoteSharePath(target.segment)}`;
 
   if (prefersMarkdown(request.headers.get("accept"), target.markdown, locked)) {
