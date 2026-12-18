@@ -244,6 +244,10 @@ export const WorkspaceApp = ({
   const [rendererRecoveryMode, setRendererRecoveryMode] = useState(() =>
     Boolean(window.edgeeverDesktop?.recoveredAfterAbnormalExit) || isRendererRecoveryRequired()
   );
+  // Leaving the editor for a tool view acknowledges the safe-mode notice. Returning to the
+  // editor afterwards must not put the card back: it has no actions on desktop and it used to
+  // replace the whole editor pane, which left narrow screens without any navigation.
+  const [recoveryNoticeDismissed, setRecoveryNoticeDismissed] = useState(false);
   const [desktopWorkspaceRestore] = useState(() => (
     !hasInitialUrlWorkspaceState && shouldRestoreDesktopWorkspace() && !isRendererRecoveryRequired()
       ? readDesktopWorkspaceRestoreState(undefined, preferenceScope)
@@ -742,7 +746,11 @@ export const WorkspaceApp = ({
     });
   }, [invalidateWorkspaceQueries, repository, runQueuedSync, syncSummary.total]);
 
-  const noteImport = useNoteImport(authRequired ? user?.id ?? null : null, user?.displayName || user?.username || "Local", async () => { await refreshWorkspaceFromServer("manual"); });
+  const refreshWorkspaceAfterChange = useCallback(async () => {
+    await refreshWorkspaceFromServer("manual");
+  }, [refreshWorkspaceFromServer]);
+
+  const noteImport = useNoteImport(authRequired ? user?.id ?? null : null, user?.displayName || user?.username || "Local", refreshWorkspaceAfterChange);
   const noteImportOpen = useSyncExternalStore(noteImport.subscribe, () => noteImport.getSnapshot().open);
 
   const refreshedBackupRestores = useRef(new Set<string>());
@@ -1132,7 +1140,7 @@ export const WorkspaceApp = ({
       tracker.applyingRouteUrl = null;
       return;
     }
-    if (route.mobileEditorReturnMemoId || rendererRecoveryMode) return;
+    if (route.mobileEditorReturnMemoId || (rendererRecoveryMode && !recoveryNoticeDismissed)) return;
     if (rightView !== "editor") return;
 
     if (startupNotebookTarget) {
@@ -1174,6 +1182,7 @@ export const WorkspaceApp = ({
     memoView,
     navigateWorkspaceTo,
     rendererRecoveryMode,
+    recoveryNoticeDismissed,
     rightView,
     route.isToolRoute,
     route.mobileEditorReturnMemoId,
@@ -1487,6 +1496,10 @@ export const WorkspaceApp = ({
     clearRendererRecoveryRequired();
     setRendererRecoveryMode(false);
   }, [rendererRecoveryMode, selectedMemoId]);
+
+  useEffect(() => {
+    if (rightView !== "editor") setRecoveryNoticeDismissed(true);
+  }, [rightView]);
 
   const memoQuery = useQuery({
     networkMode: memoView === "shared" ? "online" : "offlineFirst",
@@ -3018,6 +3031,9 @@ export const WorkspaceApp = ({
     markUserUrlNavigation();
     setRightView("editor");
     setMobileBottomNavActive("home");
+    if (!isDesktopViewport()) {
+      setActivePane("memos");
+    }
   };
 
   const handleCloseTemplates = () => {
@@ -3025,12 +3041,18 @@ export const WorkspaceApp = ({
     markUserUrlNavigation();
     setRightView("editor");
     setMobileBottomNavActive("home");
+    if (!isDesktopViewport()) {
+      setActivePane("memos");
+    }
   };
 
   const handleCloseAiPrompts = () => {
     markUserUrlNavigation();
     setRightView("editor");
     setMobileBottomNavActive("home");
+    if (!isDesktopViewport()) {
+      setActivePane("memos");
+    }
   };
 
   const handleCloseSettings = () => {
@@ -4000,9 +4022,7 @@ export const WorkspaceApp = ({
                     user={user}
                     noteImport={noteImport}
                     defaultImportNotebookId={defaultMemoNotebookId}
-                    refreshWorkspaceAfterImport={async () => {
-                      await refreshWorkspaceFromServer("manual");
-                    }}
+                    refreshWorkspaceAfterChange={refreshWorkspaceAfterChange}
                   />
                   ) : rightView === "plugins" ? (
                     <PluginMarketplacePane host={pluginHost} onClose={handleClosePluginMarketplace} onOpenExecutionCenter={handleOpenExecutionCenter} />
@@ -4014,6 +4034,7 @@ export const WorkspaceApp = ({
                       noteProse={noteProse}
                       onOpenMemo={handleOpenPluginNote}
                       userId={user?.id ?? null}
+                      refreshWorkspaceAfterChange={refreshWorkspaceAfterChange}
                     />
                   ) : rightView === "tags" ? (
                     <TagsPane onClose={handleCloseAssets} onSelectTag={handleSelectTag} repository={repository} onOpenExecutionCenter={handleOpenExecutionCenter} />
@@ -4039,8 +4060,16 @@ export const WorkspaceApp = ({
                     <ExecutionCenterPane currentDeviceId={scheduledTaskDeviceId} onClose={handleCloseExecutionCenter} />
                   ) : rightView === "evernote-migration" ? (
                     <EvernoteImportGuidePane onClose={() => setRightView("settings")} onOpenExecutionCenter={handleOpenExecutionCenter} />
-                  ) : rendererRecoveryMode ? (
-                    <EditorRecoveryPane />
+                  ) : rendererRecoveryMode && !recoveryNoticeDismissed ? (
+                    /* Narrow screens show one pane at a time, so the card needs a way back to the
+                       list; the desktop layout keeps the list visible on the left. */
+                    <EditorRecoveryPane
+                      onOpenList={isDesktop ? undefined : () => {
+                        markUserUrlNavigation();
+                        setMobileBottomNavActive("home");
+                        setActivePane("memos");
+                      }}
+                    />
                   ) : memoSelectionModeActive ? (
                     <div className="flex h-full min-w-0 flex-col bg-transparent">
                       {memoSelectionActionBar}
@@ -4055,6 +4084,7 @@ export const WorkspaceApp = ({
                       resetKey={selectedMemo?.id ?? selectedMemoId}
                       onBackToList={() => {
                         setRendererRecoveryMode(true);
+                        setRecoveryNoticeDismissed(false);
                         setSelectedMemoId(null);
                         setActivePane("memos");
                       }}
@@ -4458,9 +4488,16 @@ export const WorkspaceApp = ({
           currentLabel={memoView === "trash" ? t("notebookPane.trash") : memoView === "shared" ? t("notebookPane.sharedWithMe") : selectedTag ? `#${selectedTag}` : undefined}
           notebooks={notebooks}
           selectedNotebookId={selectedNotebookId}
+          userId={user?.id ?? null}
           onClose={() => setMobileNotebookPickerOpen(false)}
           onSelectAll={handleSelectAllMemos}
           onSelect={handleSelectNotebook}
+          onCreateNotebook={handleCreateNotebook}
+          onRenameNotebook={handleRenameNotebook}
+          onImportMarkdown={(notebookId) => noteImport.open("markdown", notebookId)}
+          onEditNotebookAppearance={setAppearanceNotebook}
+          onToggleAllNotes={handleToggleAllNotes}
+          onDeleteNotebook={handleDeleteNotebook}
         />
       )}
       </div>

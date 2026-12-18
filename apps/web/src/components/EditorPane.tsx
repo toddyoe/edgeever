@@ -677,22 +677,28 @@ const RichEditorPane = ({
     readEditorOutlineCollapsedPreference({ defaultCollapsed: !demoMode })
   );
   const editorColumnRef = useRef<HTMLDivElement>(null);
+  const editorHeaderRef = useRef<HTMLDivElement>(null);
   // Projected editor-column width. While the sidebar is opening, its width is
   // still animating, so reserve it immediately or the outline and the 6rem
   // gutters keep crushing the article for the whole slide.
   const [editorColumnWidth, setEditorColumnWidth] = useState(0);
+  const [editorHeaderWidth, setEditorHeaderWidth] = useState(0);
   useLayoutEffect(() => {
     const node = editorColumnRef.current;
     if (!node) return;
+    const header = editorHeaderRef.current;
     const update = () => {
       const column = node.getBoundingClientRect().width;
       const parent = node.parentElement?.getBoundingClientRect().width ?? column;
       const projected = aiAssistantOpen ? Math.max(0, parent - readAiSidebarWidth()) : column;
       setEditorColumnWidth((current) => (Math.abs(current - projected) < 0.5 ? current : projected));
+      const headerWidth = header?.getBoundingClientRect().width ?? 0;
+      setEditorHeaderWidth((current) => (Math.abs(current - headerWidth) < 0.5 ? current : headerWidth));
     };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(node);
+    if (header) observer.observe(header);
     return () => observer.disconnect();
   }, [aiAssistantOpen, isLoading, memo?.id]);
   const [phonePreviewOpen, setPhonePreviewOpen] = useState(readEditorPhonePreviewPreference);
@@ -4168,6 +4174,7 @@ const RichEditorPane = ({
 
   const editorColumnMatchesArticle = !useMarkdownSourceEditor;
   const editorPaneTight = editorColumnWidth > 0 && editorColumnWidth < EDITOR_PANE_TIGHT_PX;
+  const showDirectShareButton = !readOnly && !mobileEditingActive && editorHeaderWidth >= 760;
   const showDocumentOutline = !editorPaneTight
     && !isMobileViewport
     && !useMobilePlainTextEditor
@@ -4292,6 +4299,7 @@ const RichEditorPane = ({
             }}
           >
           <div
+            ref={editorHeaderRef}
             className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-4 sm:flex-nowrap"
           >
           <MemoEditorTopRowLeading
@@ -4584,10 +4592,10 @@ const RichEditorPane = ({
                 onChange={onChangeDesktopFocusWidth}
               />
             )}
-            {!readOnly && editorColumnWidth >= 960 && (!mobileEditingActive || isMemoShared) && (
+            {showDirectShareButton && (
               <IconTooltip label={t(isLocalMemoId(memo.id) ? "sharing.afterSync" : isMemoShared ? "sharing.manage" : "sharing.action")}>
                 <Button
-                  className="h-8 w-8 text-slate-500"
+                  className="edgeever-coarse-target h-8 w-8 text-slate-500"
                   size="icon"
                   variant="ghost"
                   type="button"
@@ -4701,7 +4709,7 @@ const RichEditorPane = ({
               </IconTooltip>
             ) : null}
             <MemoEditorHeaderActions
-              moreButtonClassName={cn(!mobileEditingActive && !readOnly && "hidden sm:inline-flex")}
+              moreButtonClassName="inline-flex"
               moreMenuClassName="w-56 rounded-md"
               onOpenExecutionCenter={onOpenExecutionCenter}
               onSearch={() => openNoteSearch()}
@@ -4786,7 +4794,7 @@ const RichEditorPane = ({
                     {t("connectors.pushMenuAction")}
                   </DropdownMenuItem>
                 )}
-                {!readOnly && (
+                {!readOnly && !showDirectShareButton && (
                   <DropdownMenuItem
                     className={cn(
                       "flex h-9 w-full items-center gap-2 px-3 text-left text-xs hover:bg-slate-50 cursor-pointer outline-none",

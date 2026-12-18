@@ -64,6 +64,7 @@ import type {
   InternalAssetShare,
   InternalShareUpdateInput,
   ShareManagementKind,
+  ShareManagementMethod,
   ShareManagementRecord,
   ShareManagementResponse,
   ShareManagementBatchCancelResponse,
@@ -406,6 +407,27 @@ export const getMfaChallenge = (error: unknown): MfaChallenge | null => {
 /** A recovery-code session hit a business route before rebinding TOTP. */
 export const isMfaRebindRequiredError = (error: unknown) =>
   error instanceof ApiRequestError && error.status === 403 && error.code === "mfa_rebind_required";
+
+/**
+ * Identifies the exact share record a preview or attachment read belongs to. The same content can
+ * be shared publicly and internally at once, so content id alone can resolve to the wrong record.
+ */
+export type ShareManagementRecordScope = {
+  method?: ShareManagementMethod;
+  shareId?: string;
+};
+
+const shareManagementScopeQuery = (
+  scope: ShareManagementRecordScope,
+  extra: Record<string, string> = {},
+) => {
+  const params = new URLSearchParams();
+  if (scope.method) params.set("method", scope.method);
+  if (scope.shareId) params.set("shareId", scope.shareId);
+  for (const [key, value] of Object.entries(extra)) params.set(key, value);
+  const query = params.toString();
+  return query ? `?${query}` : "";
+};
 
 export type { SyncBootstrapResponse, SyncChangesResponse };
 
@@ -775,8 +797,9 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       kind: ShareManagementKind,
       contentId: string,
       resourceId: string,
+      scope: ShareManagementRecordScope = {},
     ) => request<{ resource: ShareManagementResourceInfo }>(
-      `/api/v1/share-management/resources/${direction}/${kind}/${encodeURIComponent(contentId)}/${encodeURIComponent(resourceId)}`,
+      `/api/v1/share-management/resources/${direction}/${kind}/${encodeURIComponent(contentId)}/${encodeURIComponent(resourceId)}${shareManagementScopeQuery(scope)}`,
     ),
 
     readShareManagementAsset: (
@@ -784,9 +807,9 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       kind: ShareManagementKind,
       contentId: string,
       resourceId: string,
-      options: { download?: boolean } = {},
+      options: { download?: boolean; method?: ShareManagementMethod; shareId?: string } = {},
     ) => resources.getResourceBlob(
-      `/api/v1/share-management/resource-bytes/${direction}/${kind}/${encodeURIComponent(contentId)}/${encodeURIComponent(resourceId)}${options.download ? "?download=1" : ""}`,
+      `/api/v1/share-management/resource-bytes/${direction}/${kind}/${encodeURIComponent(contentId)}/${encodeURIComponent(resourceId)}${shareManagementScopeQuery(options, options.download ? { download: "1" } : {})}`,
     ),
 
     updateInternalShareManagement: (kind: ShareManagementKind, contentId: string, input: InternalShareUpdateInput) =>
@@ -805,8 +828,9 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       direction: "outgoing" | "incoming",
       kind: ShareManagementKind,
       contentId: string,
+      scope: ShareManagementRecordScope = {},
     ) => request<{ preview: SharedContentPreview }>(
-      `/api/v1/share-management/preview/${direction}/${kind}/${encodeURIComponent(contentId)}`,
+      `/api/v1/share-management/preview/${direction}/${kind}/${encodeURIComponent(contentId)}${shareManagementScopeQuery(scope)}`,
     ),
 
     getPublicMemoShare: (token: string) =>

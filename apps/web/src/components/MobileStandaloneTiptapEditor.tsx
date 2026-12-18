@@ -1,5 +1,6 @@
 import "katex/dist/katex.min.css";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { PdfAttachment } from "@/components/editor/PdfAttachment";
@@ -52,7 +53,11 @@ import { createMarkdownImagePasteRule } from "@/lib/markdown-image-paste";
 import { preserveEmptyListIndentOnBackspace, wrapIndentedParagraphInList } from "@/lib/editor-shortcuts";
 import { ThemeBlock } from "./ThemeBlock";
 import { EditorTagPicker } from "./EditorTagPicker";
-import { listLocalTags } from "@/lib/local-mirror";
+import { isLocalMemoId, listLocalTags } from "@/lib/local-mirror";
+import { api } from "@/lib/api";
+import { memoShareQueryKey } from "@/lib/memo-share-query";
+
+const ShareMemoDialog = lazy(() => import("./dialogs/ShareMemoDialog").then((module) => ({ default: module.ShareMemoDialog })));
 
 const ProtectedExternalImage = Image.extend({
   addPasteRules() {
@@ -97,6 +102,7 @@ export const MobileStandaloneTiptapEditor = ({
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [notebookUpdatePending, setNotebookUpdatePending] = useState(false);
   const [notebookSheetOpen, setNotebookSheetOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [title, setTitle] = useState("");
   const titleRef = useRef("");
   const [tagsText, setTagsText] = useState("");
@@ -116,6 +122,18 @@ export const MobileStandaloneTiptapEditor = ({
   const lastSavedSnapshotRef = useRef("");
   const backgroundSavePendingRef = useRef(false);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const shareMemoId = memo && !isLocalMemoId(memo.id) ? memo.id : null;
+  const shareStatusQuery = useQuery({
+    queryKey: memoShareQueryKey(shareMemoId ?? ""),
+    queryFn: () => {
+      if (!shareMemoId) throw new Error("Memo share query requires a memo id");
+      return api.getMemoShare(shareMemoId);
+    },
+    enabled: Boolean(shareMemoId),
+    retry: false,
+    staleTime: 30_000,
+  });
+  const isMemoShared = Boolean(shareStatusQuery.data?.share);
 
   const setSaveStateStable = useCallback((nextState: MobileEditorSaveState) => {
     if (saveStateRef.current === nextState) {
@@ -942,6 +960,14 @@ export const MobileStandaloneTiptapEditor = ({
     !memo || !editor || saveState === "loading" || saveState === "compressing" || saveState === "uploading" || saveState === "leaving";
   const currentNotebookLabel =
     notebookOptions.find((notebook) => notebook.id === memo?.notebookId)?.name ?? t("editor.notebookFallback");
+  const shareActionLabel = t(
+    memo && isLocalMemoId(memo.id)
+      ? "sharing.afterSync"
+      : isMemoShared
+        ? "sharing.manage"
+        : "sharing.action",
+  );
+  const shareActionDisabled = !memo || saveState === "loading" || isLocalMemoId(memo.id);
   const activeListItemType = editor?.isActive("taskItem") ? "taskItem" : "listItem";
   const historyAvailable = (command: "undo" | "redo") => {
     if (!editor || editor.isDestroyed) return false;
@@ -966,7 +992,16 @@ export const MobileStandaloneTiptapEditor = ({
   return (
     <div className="mobile-editor-shell">
       <style>{NATIVE_IMAGE_GALLERY_CSS}</style>
-      <MobileEditorHeader saveLabel={saveLabel} statusClassName={statusClassName} saveState={saveState} onLeave={() => void leavePage()} />
+      <MobileEditorHeader
+        saveLabel={saveLabel}
+        statusClassName={statusClassName}
+        saveState={saveState}
+        onLeave={() => void leavePage()}
+        shareLabel={shareActionLabel}
+        shareActive={isMemoShared}
+        shareDisabled={shareActionDisabled}
+        onShare={() => setShareOpen(true)}
+      />
 
       <main className="mobile-editor-main">
         {error && <div className="mobile-editor-error">{error}</div>}
@@ -1057,6 +1092,11 @@ export const MobileStandaloneTiptapEditor = ({
 
         {saveState === "error" && fallbackMarkdown && <MobileEditorFallback markdown={fallbackMarkdown} />}
       </main>
+      {shareOpen && memo ? (
+        <Suspense fallback={null}>
+          <ShareMemoDialog memoId={memo.id} open={shareOpen} onOpenChange={setShareOpen} />
+        </Suspense>
+      ) : null}
     </div>
   );
 };
