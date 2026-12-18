@@ -141,6 +141,7 @@ export const WorkspaceApp = ({
   const [rendererRecoveryMode, setRendererRecoveryMode] = useState(() =>
     Boolean(window.edgeeverDesktop?.recoveredAfterAbnormalExit) || isRendererRecoveryRequired()
   );
+  const [recoveryNoticeDismissed, setRecoveryNoticeDismissed] = useState(false);
   const [desktopWorkspaceRestore] = useState(() => (
     !hasInitialUrlWorkspaceState && shouldRestoreDesktopWorkspace() && !rendererRecoveryMode
       ? readDesktopWorkspaceRestoreState(undefined, preferenceScope)
@@ -358,6 +359,10 @@ export const WorkspaceApp = ({
     t,
   });
 
+  const refreshWorkspaceAfterChange = useCallback(async () => {
+    await runtime.refreshWorkspaceFromServer("manual");
+  }, [runtime.refreshWorkspaceFromServer]);
+
   const visibleActivePane: Pane = route.mobileEditorReturnMemoId ? "memos" : activePane;
   const memoSelectionModeActive = selection.memoSelectionMode || selection.selectedMemoIds.size > 0;
   const mobileSearchActive = mobileBottomNavActive === "search";
@@ -407,6 +412,7 @@ export const WorkspaceApp = ({
     activePane,
     rightView,
     rendererRecoveryMode,
+    recoveryNoticeDismissed,
     startupNotebookTarget,
     memoView,
     selectedMemoId: selection.selectedMemoId,
@@ -428,6 +434,10 @@ export const WorkspaceApp = ({
     setSelectedMemoId: selection.setSelectedMemoId,
     setSelectedTableView,
   });
+
+  useEffect(() => {
+    if (rightView !== "editor") setRecoveryNoticeDismissed(true);
+  }, [rightView]);
 
   const pullToRefresh = useWorkspacePullToRefresh({
     mobilePullToRefreshActive,
@@ -938,6 +948,10 @@ export const WorkspaceApp = ({
               setActivePane={setActivePane}
               rendererRecoveryMode={rendererRecoveryMode}
               setRendererRecoveryMode={setRendererRecoveryMode}
+              recoveryNoticeDismissed={recoveryNoticeDismissed}
+              setRecoveryNoticeDismissed={setRecoveryNoticeDismissed}
+              refreshWorkspaceAfterChange={refreshWorkspaceAfterChange}
+              setMobileBottomNavActive={setMobileBottomNavActive}
               memoSelectionModeActive={memoSelectionModeActive}
               selectionMoveNotebookOptions={selectionMoveNotebookOptions}
               wechatImportOverlayActive={wechatImportOverlayActive}

@@ -34,6 +34,7 @@ import type {
   MemoFilterMode,
   MemoSortMode,
   MemoView,
+  MobileBottomNavItem,
   NotebookMoveOption,
   Pane,
 } from "@/lib/app-helpers";
@@ -87,6 +88,10 @@ type WorkspaceRightPaneProps = {
   setActivePane: Dispatch<SetStateAction<Pane>>;
   rendererRecoveryMode: boolean;
   setRendererRecoveryMode: Dispatch<SetStateAction<boolean>>;
+  recoveryNoticeDismissed: boolean;
+  setRecoveryNoticeDismissed: Dispatch<SetStateAction<boolean>>;
+  refreshWorkspaceAfterChange: () => Promise<void>;
+  setMobileBottomNavActive: Dispatch<SetStateAction<MobileBottomNavItem>>;
   memoSelectionModeActive: boolean;
   selectionMoveNotebookOptions: NotebookMoveOption[];
   wechatImportOverlayActive: boolean;
@@ -156,6 +161,10 @@ export const WorkspaceRightPane = ({
   setActivePane,
   rendererRecoveryMode,
   setRendererRecoveryMode,
+  recoveryNoticeDismissed,
+  setRecoveryNoticeDismissed,
+  refreshWorkspaceAfterChange,
+  setMobileBottomNavActive,
   memoSelectionModeActive,
   selectionMoveNotebookOptions,
   wechatImportOverlayActive,
@@ -337,9 +346,7 @@ export const WorkspaceRightPane = ({
                 user={user}
                 noteImport={runtime.noteImport}
                 defaultImportNotebookId={queries.defaultMemoNotebookId}
-                refreshWorkspaceAfterImport={async () => {
-                  await runtime.refreshWorkspaceFromServer("manual");
-                }}
+                refreshWorkspaceAfterChange={refreshWorkspaceAfterChange}
               />
             ) : rightView === "plugins" ? (
               <PluginMarketplacePane
@@ -355,6 +362,7 @@ export const WorkspaceRightPane = ({
                 noteProse={noteProse}
                 onOpenMemo={nav.handleOpenPluginNote}
                 userId={user?.id ?? null}
+                refreshWorkspaceAfterChange={refreshWorkspaceAfterChange}
               />
             ) : rightView === "tags" ? (
               <TagsPane
@@ -408,8 +416,14 @@ export const WorkspaceRightPane = ({
                 onClose={() => setRightView("settings")}
                 onOpenExecutionCenter={nav.handleOpenExecutionCenter}
               />
-            ) : rendererRecoveryMode ? (
-              <EditorRecoveryPane />
+            ) : rendererRecoveryMode && !recoveryNoticeDismissed ? (
+              <EditorRecoveryPane
+                onOpenList={runtime.isDesktop ? undefined : () => {
+                  markUserUrlNavigation();
+                  setMobileBottomNavActive("home");
+                  setActivePane("memos");
+                }}
+              />
             ) : memoSelectionModeActive ? (
               <div className="flex h-full min-w-0 flex-col bg-transparent">
                 {memoSelectionActionBar}
@@ -470,6 +484,7 @@ export const WorkspaceRightPane = ({
                 noteWindowsAvailable={noteWindows.noteWindowsAvailable}
                 onErrorBoundaryBackToList={() => {
                   setRendererRecoveryMode(true);
+                  setRecoveryNoticeDismissed(false);
                   selection.setSelectedMemoId(null);
                   setActivePane("memos");
                 }}

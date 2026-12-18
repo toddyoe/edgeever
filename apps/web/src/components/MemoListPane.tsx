@@ -21,6 +21,7 @@ import type {
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { copyTextToClipboard } from "@/lib/clipboard";
+import { api } from "@/lib/api";
 import { isLocalMemoId } from "@/lib/local-mirror";
 import { memoShareQueryKey } from "@/lib/memo-share-query";
 import {
@@ -434,7 +435,6 @@ export const MemoListPane = ({
 
   const requestContextDocumentAction = (memo: MemoSummary, action: MemoDocumentAction) => {
     const printWindow = action === "export-pdf" ? preopenNotePrintWindow() : undefined;
-    if (action !== "share") clearContextMenu();
     onRequestDocumentAction(memo.id, action, printWindow);
   };
 
@@ -923,11 +923,9 @@ export const MemoListPane = ({
             title={(mobileMemoActionsMemo.title ?? "").trim() || t("common.untitledMemo")}
             groups={activeMemoActionGroups}
             onClose={() => setMobileMemoActionsMemo(null)}
-            onShare={() => onRequestDocumentAction(mobileMemoActionsMemo.id, "share")}
           />
         </Suspense>
       )}
-
       {mobileMoveOpen && (
         <Suspense fallback={null}>
           <MobileMoveSheet

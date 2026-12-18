@@ -95,36 +95,6 @@ export function MemoListContextMenu({
                         ))}
                       </DropdownMenuSubContent>
                     </DropdownMenuSub>
-                  ) : item.id === "share" && item.notebookSitesMemoId ? (
-                    <DropdownMenuSub>
-                      <DropdownMenuSubTrigger
-                        className="flex h-9 w-full cursor-pointer items-center gap-2 px-3 text-left text-xs text-slate-700 outline-none hover:bg-slate-50"
-                        disabled={item.disabled}
-                      >
-                        {item.icon}
-                        <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                      </DropdownMenuSubTrigger>
-                      <DropdownMenuSubContent
-                        collisionPadding={12}
-                        sticky="always"
-                        className="max-h-[min(16rem,var(--radix-dropdown-menu-content-available-height))] w-56 overflow-y-auto"
-                      >
-                        <DropdownMenuItem
-                          onSelect={() => {
-                            item.onSelect?.();
-                            onClose();
-                          }}
-                        >
-                          {item.icon}
-                          <span>{item.label}</span>
-                        </DropdownMenuItem>
-                        <MemoNotebookSites
-                          key={`${item.notebookSitesMemoId}-sites`}
-                          memoId={item.notebookSitesMemoId}
-                          presentation="menu"
-                        />
-                      </DropdownMenuSubContent>
-                    </DropdownMenuSub>
                   ) : (() => {
                     const menuItem = (
                       <DropdownMenuItem
@@ -152,6 +122,13 @@ export function MemoListContextMenu({
                       </IconTooltip>
                     ) : menuItem;
                   })()}
+                  {item.notebookSitesMemoId ? (
+                    <MemoNotebookSites
+                      key={`${item.notebookSitesMemoId}-sites`}
+                      memoId={item.notebookSitesMemoId}
+                      presentation="menu"
+                    />
+                  ) : null}
                 </Fragment>
               ))}
             </Fragment>

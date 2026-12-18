@@ -1,9 +1,33 @@
-import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Globe, Home, MoreHorizontal, Plus, Search, UserRound, X } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Component,
+  Copy,
+  Eye,
+  EyeOff,
+  FileText,
+  FileUp,
+  GitFork,
+  Globe,
+  Home,
+  MoreHorizontal,
+  Palette,
+  PenTool,
+  Pencil,
+  PieChart,
+  Plus,
+  Search,
+  Share2,
+  Table2,
+  Trash2,
+  UserRound,
+  Workflow,
+  X,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { ClipboardCopyNotice } from "@/components/ClipboardCopyNotice";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,11 +45,14 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { ClipboardCopyNotice } from "./ClipboardCopyNotice";
 import { cn } from "@/lib/utils";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { buildNotebookActions } from "@/lib/notebook-actions";
 import { api, getConfiguredDesktopApiBaseUrl } from "@/lib/api";
 import { useDeployedUpdateNotice } from "@/hooks/useDeployedUpdateNotice";
+import { api, getConfiguredDesktopApiBaseUrl } from "@/lib/api";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import type { NoteCreateKind, Notebook } from "@edgeever/shared";
 import type { MobileBottomNavItem, NotebookNode } from "@/lib/app-helpers";
 import {
@@ -152,30 +179,17 @@ export const MobileNotebookPicker = ({
   const listRef = useRef<HTMLDivElement | null>(null);
   const [notebookSearch, setNotebookSearch] = useState("");
   const [shareNotebook, setShareNotebook] = useState<{ id: string; name: string } | null>(null);
-  const [actionsNotebookId, setActionsNotebookId] = useState<string | null>(null);
   const [idCopyNotice, setIdCopyNotice] = useState<{ id: string; status: "copied" | "error" } | null>(null);
-  const openNotebookActionsIdRef = useRef<string | null>(null);
   const notebookSharesQuery = useQuery({
     queryKey: ["notebook-shares", getConfiguredDesktopApiBaseUrl(), userId],
     queryFn: () => api.listNotebookShares(),
     retry: false,
     refetchOnMount: "always",
   });
-  const publicNotebookIds = useMemo(
+  const sharedNotebookIds = useMemo(
     () => new Set(notebookSharesQuery.data?.shares.map((share) => share.notebookId) ?? []),
     [notebookSharesQuery.data],
   );
-
-  useEffect(() => {
-    if (!idCopyNotice) return;
-    const timer = window.setTimeout(() => setIdCopyNotice(null), idCopyNotice.status === "copied" ? 2200 : 3000);
-    return () => window.clearTimeout(timer);
-  }, [idCopyNotice]);
-
-  const handleCopyNotebookId = async (notebookId: string) => {
-    const copied = await copyTextToClipboard(notebookId);
-    setIdCopyNotice({ id: notebookId, status: copied ? "copied" : "error" });
-  };
   const tree = useMemo(() => buildNotebookTree(notebooks), [notebooks]);
   const filteredTree = useMemo(() => filterNotebookTree(tree, notebookSearch), [notebookSearch, tree]);
   const selectedAncestorIds = useMemo(
@@ -191,6 +205,25 @@ export const MobileNotebookPicker = ({
   const searchActive = Boolean(searchQuery);
   const allNotebookBranchesExpanded =
     expandableNotebookIds.length > 0 && expandableNotebookIds.every((notebookId) => expandedNotebookIds.has(notebookId));
+  const shareNotebookInherited = shareNotebook
+    ? getNotebookAncestorIds(tree, shareNotebook.id)
+      .filter((notebookId) => notebookId !== shareNotebook.id)
+      .some((notebookId) => sharedNotebookIds.has(notebookId))
+    : false;
+
+  useEffect(() => {
+    if (!idCopyNotice) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => setIdCopyNotice(null), idCopyNotice.status === "copied" ? 2200 : 3000);
+    return () => window.clearTimeout(timer);
+  }, [idCopyNotice]);
+
+  const handleCopyNotebookId = async (id: string) => {
+    const copied = await copyTextToClipboard(id).catch(() => false);
+    setIdCopyNotice({ id, status: copied ? "copied" : "error" });
+  };
 
   useEffect(() => {
     const openNotebookId = openNotebookActionsIdRef.current;
@@ -225,7 +258,12 @@ export const MobileNotebookPicker = ({
       const listNode = listRef.current;
       const targetNotebookId = selectedNotebookId ?? "__all__";
       const selectedNode = listNode?.querySelector<HTMLElement>(`[data-mobile-notebook-id="${CSS.escape(targetNotebookId)}"]`);
-      selectedNode?.scrollIntoView({ block: "center" });
+      if (!listNode || !selectedNode) {
+        return;
+      }
+      const listRect = listNode.getBoundingClientRect();
+      const itemRect = selectedNode.getBoundingClientRect();
+      listNode.scrollTop += itemRect.top - listRect.top - (listNode.clientHeight - itemRect.height) / 2;
     }, 0);
   }, [searchActive, selectedNotebookId]);
 
@@ -247,8 +285,8 @@ export const MobileNotebookPicker = ({
 
   return (
     <>
-      <Drawer open={true} onOpenChange={(open) => { if (!open) onClose(); }}>
-        <DrawerContent className="inset-x-0 max-h-[82dvh] overflow-hidden border-x-0 border-b-0 pb-[env(safe-area-inset-bottom)] lg:hidden">
+    <Drawer open={true} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DrawerContent className="inset-x-0 max-h-[82dvh] overflow-hidden border-x-0 border-b-0 pb-[env(safe-area-inset-bottom)] lg:hidden">
         <header className="flex h-14 items-center justify-between border-b border-slate-200 px-4">
           <DrawerHeader className="min-w-0 p-0">
             <DrawerTitle className="text-base">{t("mobileNotebookPicker.title")}</DrawerTitle>
@@ -327,9 +365,8 @@ export const MobileNotebookPicker = ({
                   expandedNotebookIds={expandedNotebookIds}
                   searchActive={searchActive}
                   selectedNotebookId={selectedNotebookId}
-                  sharedNotebookIds={publicNotebookIds}
+                  sharedNotebookIds={sharedNotebookIds}
                   inheritedPublic={false}
-                  actionsNotebookId={actionsNotebookId}
                   onSelect={onSelect}
                   onToggleExpanded={handleToggleNotebookExpanded}
                   onShare={setShareNotebook}
@@ -340,7 +377,6 @@ export const MobileNotebookPicker = ({
                   onEditNotebookAppearance={onEditNotebookAppearance}
                   onToggleAllNotes={onToggleAllNotes}
                   onDeleteNotebook={onDeleteNotebook}
-                  onActionsNotebookIdChange={handleActionsNotebookIdChange}
                   onCopyNotebookId={handleCopyNotebookId}
                 />
               ))}
@@ -361,30 +397,25 @@ export const MobileNotebookPicker = ({
               )}
             </div>
           )}
-            </div>
-          </TooltipProvider>
-        </DrawerContent>
-      </Drawer>
-      {shareNotebook && (
-        <Suspense fallback={null}>
-          <ShareNotebookDialog
-            notebookId={shareNotebook.id}
-            notebookName={shareNotebook.name}
-            inherited={
-              getNotebookAncestorIds(tree, shareNotebook.id)
-                .filter((id) => id !== shareNotebook.id)
-                .some((id) => publicNotebookIds.has(id))
-            }
-            open
-            onOpenChange={(open) => { if (!open) setShareNotebook(null); }}
-          />
-        </Suspense>
-      )}
-      {idCopyNotice && (
-        <ClipboardCopyNotice status={idCopyNotice.status}>
-          {t(idCopyNotice.status === "copied" ? "notebookTree.idCopied" : "notebookTree.idCopyFailed", { id: idCopyNotice.id })}
-        </ClipboardCopyNotice>
-      )}
+        </div>
+      </DrawerContent>
+    </Drawer>
+    {shareNotebook ? (
+      <Suspense fallback={null}>
+        <ShareNotebookDialog
+          notebookId={shareNotebook.id}
+          notebookName={shareNotebook.name}
+          inherited={shareNotebookInherited}
+          open
+          onOpenChange={(open) => { if (!open) setShareNotebook(null); }}
+        />
+      </Suspense>
+    ) : null}
+    {idCopyNotice ? (
+      <ClipboardCopyNotice status={idCopyNotice.status}>
+        {t(idCopyNotice.status === "copied" ? "notebookTree.idCopied" : "notebookTree.idCopyFailed", { id: idCopyNotice.id })}
+      </ClipboardCopyNotice>
+    ) : null}
     </>
   );
 };
@@ -397,7 +428,6 @@ const MobileNotebookPickerItem = ({
   selectedNotebookId,
   sharedNotebookIds,
   inheritedPublic,
-  actionsNotebookId,
   onSelect,
   onToggleExpanded,
   onShare,
@@ -408,7 +438,6 @@ const MobileNotebookPickerItem = ({
   onEditNotebookAppearance,
   onToggleAllNotes,
   onDeleteNotebook,
-  onActionsNotebookIdChange,
   onCopyNotebookId,
 }: {
   node: NotebookNode;
@@ -416,9 +445,8 @@ const MobileNotebookPickerItem = ({
   expandedNotebookIds: Set<string>;
   searchActive: boolean;
   selectedNotebookId: string | null;
-  sharedNotebookIds?: ReadonlySet<string>;
+  sharedNotebookIds: ReadonlySet<string>;
   inheritedPublic: boolean;
-  actionsNotebookId: string | null;
   onSelect: (notebookId: string) => void;
   onToggleExpanded: (notebookId: string) => void;
   onShare: (notebook: { id: string; name: string }) => void;
@@ -429,7 +457,6 @@ const MobileNotebookPickerItem = ({
   onEditNotebookAppearance: (notebook: Notebook) => void;
   onToggleAllNotes: (notebook: Notebook) => void;
   onDeleteNotebook: (notebook: Notebook) => void;
-  onActionsNotebookIdChange: (notebookId: string | null) => void;
   onCopyNotebookId: (notebookId: string) => void;
 }) => {
   const { t } = useTranslation();
@@ -439,36 +466,14 @@ const MobileNotebookPickerItem = ({
   const selected = node.id === selectedNotebookId;
   const hasChildren = node.children.length > 0;
   const expanded = searchActive || expandedNotebookIds.has(node.id);
-  const publicNotebook = inheritedPublic || Boolean(sharedNotebookIds?.has(node.id));
-  const notebookActions = buildNotebookActions({
-    node,
-    t,
-    onCreateNotebook,
-    onImportMarkdown,
-    onRenameNotebook,
-    onCopyNotebookId,
-    onEditNotebookAppearance,
-    onToggleAllNotes,
-    onShare: () => onShare({ id: node.id, name: node.name }),
-    onDeleteNotebook,
-  });
+  const publicNotebook = inheritedPublic || sharedNotebookIds.has(node.id);
+  const isInbox = node.slug === "inbox";
+  const VisibilityIcon = node.hiddenFromAllNotes ? Eye : EyeOff;
+  const copyIdLabel = t(node.pendingCreation ? "notebookTree.copyIdAfterSync" : "notebookTree.copyId");
   const runAndClose = (action: () => void) => {
-    onActionsNotebookIdChange(null);
-    action();
     onClose();
+    action();
   };
-
-  useEffect(() => {
-    if (!actionsOpen) return;
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (actionsTriggerRef.current?.contains(target) || actionsContentRef.current?.contains(target)) return;
-      onActionsNotebookIdChange(null);
-    };
-    document.addEventListener("pointerdown", handlePointerDown, true);
-    return () => document.removeEventListener("pointerdown", handlePointerDown, true);
-  }, [actionsOpen, onActionsNotebookIdChange]);
 
   return (
     <div>
@@ -519,59 +524,100 @@ const MobileNotebookPickerItem = ({
             />
           ) : null}
         </button>
-        <DropdownMenu open={actionsOpen} onOpenChange={(open) => onActionsNotebookIdChange(open ? node.id : null)}>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <DropdownMenuTrigger asChild>
-                <button
-                  ref={actionsTriggerRef}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/70"
-                  type="button"
-                  aria-label={t("notebookTree.actionsAria", { name: node.name })}
-                >
-                  <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </DropdownMenuTrigger>
-            </TooltipTrigger>
-            <TooltipContent>{t("notebookTree.actions")}</TooltipContent>
-          </Tooltip>
+        <DropdownMenu>
+          <TooltipProvider delayDuration={0}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    className="edgeever-coarse-target flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/70 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                    type="button"
+                    aria-label={t("notebookTree.actionsAria", { name: node.name })}
+                  >
+                    <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </DropdownMenuTrigger>
+              </TooltipTrigger>
+              <TooltipContent>{t("notebookTree.actions")}</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
           <DropdownMenuContent
-            ref={actionsContentRef}
             align="end"
             collisionPadding={12}
             sideOffset={8}
-            className="z-[70] max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] w-56 overflow-y-auto"
+            className="z-[70] max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] w-56 overflow-x-hidden overflow-y-auto border-border text-foreground"
           >
             <DropdownMenuLabel className="truncate px-3 py-2 text-xs font-semibold text-muted-foreground">
               {t("notebookTree.actions")}
             </DropdownMenuLabel>
-            {notebookActions.map((item) => (
-              <Fragment key={item.id}>
-                {item.separatorBefore ? <DropdownMenuSeparator className="bg-border" /> : null}
-                {item.disabled && item.hint ? (
-                  <DropdownMenuItem disabled className="h-auto items-start gap-3 px-3 py-2 text-sm">
-                    <item.icon className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span className="text-xs">{item.hint}</span>
-                  </DropdownMenuItem>
-                ) : (
-                  <DropdownMenuItem
-                    className={cn("h-11 gap-3 px-3 text-sm", item.danger && "text-rose-600 focus:bg-rose-50 focus:text-rose-700")}
-                    disabled={item.disabled}
-                    onSelect={() => {
-                      onActionsNotebookIdChange(null);
-                      if (item.id === "copy-id" || item.id === "share") {
-                        item.onSelect();
-                        return;
-                      }
-                      runAndClose(item.onSelect);
-                    }}
-                  >
-                    <item.icon className={cn("h-4 w-4 shrink-0", !item.danger && "text-muted-foreground")} />
-                    {item.label}
-                  </DropdownMenuItem>
-                )}
-              </Fragment>
-            ))}
+            <DropdownMenuItem
+              className="h-11 gap-3 px-3 text-sm"
+              onSelect={() => runAndClose(() => onCreateNotebook(node.id))}
+            >
+              <Plus className="h-4 w-4 shrink-0 text-muted-foreground" />
+              {t("notebookTree.newChild")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className="h-11 gap-3 px-3 text-sm"
+              onSelect={() => runAndClose(() => onImportMarkdown(node.id))}
+            >
+              <FileUp className="h-4 w-4 shrink-0 text-muted-foreground" />
+              {t("noteImport.markdownImport")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className="h-11 gap-3 px-3 text-sm"
+              onSelect={() => runAndClose(() => onRenameNotebook(node))}
+            >
+              <Pencil className="h-4 w-4 shrink-0 text-muted-foreground" />
+              {t("notebookTree.rename")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className="h-11 gap-3 px-3 text-sm"
+              disabled={node.pendingCreation}
+              onSelect={() => onCopyNotebookId(node.id)}
+            >
+              <Copy className="h-4 w-4 shrink-0 text-muted-foreground" />
+              {copyIdLabel}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className="h-11 gap-3 px-3 text-sm"
+              onSelect={() => runAndClose(() => onEditNotebookAppearance(node))}
+            >
+              <Palette className="h-4 w-4 shrink-0 text-muted-foreground" />
+              {t("notebookAppearance.title")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className="h-11 gap-3 px-3 text-sm"
+              onSelect={() => onToggleAllNotes(node)}
+            >
+              <VisibilityIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+              {t(node.hiddenFromAllNotes ? "notebookTree.showInAllNotes" : "notebookTree.hideFromAllNotes")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className="h-11 gap-3 px-3 text-sm"
+              onSelect={() => onShare({ id: node.id, name: node.name })}
+            >
+              <Share2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+              {t("sharing.notebookTitle")}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator className="bg-border" />
+            {isInbox ? (
+              <DropdownMenuItem disabled className="h-auto items-start gap-3 px-3 py-2 text-sm">
+                <Trash2 className="mt-0.5 h-4 w-4 shrink-0" />
+                <span className="flex min-w-0 flex-col">
+                  <span>{t("notebookTree.deleteNotebook")}</span>
+                  <span className="text-xs leading-4 text-muted-foreground">{t("notebookTree.inboxDeleteHint")}</span>
+                </span>
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem
+                className="h-11 gap-3 px-3 text-sm text-rose-600 focus:bg-rose-50 focus:text-rose-700 dark:text-rose-400 dark:focus:bg-rose-950/40 dark:focus:text-rose-300"
+                onSelect={() => runAndClose(() => onDeleteNotebook(node))}
+              >
+                <Trash2 className="h-4 w-4 shrink-0" />
+                {t("notebookTree.deleteNotebook")}
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -587,7 +633,6 @@ const MobileNotebookPickerItem = ({
               selectedNotebookId={selectedNotebookId}
               sharedNotebookIds={sharedNotebookIds}
               inheritedPublic={publicNotebook}
-              actionsNotebookId={actionsNotebookId}
               onSelect={onSelect}
               onToggleExpanded={onToggleExpanded}
               onShare={onShare}
@@ -598,7 +643,6 @@ const MobileNotebookPickerItem = ({
               onEditNotebookAppearance={onEditNotebookAppearance}
               onToggleAllNotes={onToggleAllNotes}
               onDeleteNotebook={onDeleteNotebook}
-              onActionsNotebookIdChange={onActionsNotebookIdChange}
               onCopyNotebookId={onCopyNotebookId}
             />
           ))}

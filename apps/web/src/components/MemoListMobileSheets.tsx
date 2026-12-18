@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 import { getMemoSortOptions, getNotebookMoveOptions } from "@/lib/app-helpers";
 import type { MemoListDensity, MemoSortMode } from "@/lib/app-helpers";
 import type { Notebook } from "@edgeever/shared";
+import { MemoNotebookSites } from "./MemoNotebookSites";
 import type { MemoActionGroup, MemoActionItem } from "./memo-list/memo-action-groups";
 
 const CheckCircleCheck = ({ className }: { className?: string }) => (
@@ -74,12 +75,10 @@ export const MobileMemoActionsSheet = ({
   title,
   groups,
   onClose,
-  onShare,
 }: {
   title: string;
   groups: MemoActionGroup[];
   onClose: () => void;
-  onShare: () => void;
 }) => {
   const { t } = useTranslation();
   const [submenu, setSubmenu] = useState<MemoActionItem | null>(null);
@@ -92,11 +91,9 @@ export const MobileMemoActionsSheet = ({
             <DrawerTitle className="truncate">{submenu?.submenu?.title ?? t("memoCard.moreActions")}</DrawerTitle>
             <DrawerDescription className="truncate">{title}</DrawerDescription>
           </DrawerHeader>
-          <ButtonTooltip title={t("common.close")}>
-            <Button size="icon" variant="ghost" aria-label={t("common.close")} onClick={onClose}>
-              <X className="h-4 w-4" />
-            </Button>
-          </ButtonTooltip>
+          <Button size="icon" variant="ghost" title={t("common.close")} aria-label={t("common.close")} onClick={onClose}>
+            <X className="h-4 w-4" />
+          </Button>
         </header>
         <div className="max-h-[calc(100dvh_-_10.25rem_-_env(safe-area-inset-bottom))] overflow-y-auto p-2">
           {submenu?.submenu ? (
@@ -139,15 +136,13 @@ export const MobileMemoActionsSheet = ({
                           setSubmenu(item);
                           return;
                         }
-                        if (item.id === "share") {
-                          onClose();
-                          onShare();
-                          return;
-                        }
                         item.onSelect?.();
                         onClose();
                       }}
                     />
+                    {item.notebookSitesMemoId ? (
+                      <MemoNotebookSites memoId={item.notebookSitesMemoId} presentation="sheet" />
+                    ) : null}
                   </Fragment>
                 ))}
               </Fragment>

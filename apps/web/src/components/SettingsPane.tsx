@@ -100,7 +100,7 @@ interface SettingsPaneProps {
   cloud?: CloudInstanceInfo | null;
   isOwner: boolean;
   user: AuthUser | null;
-  refreshWorkspaceAfterImport: () => Promise<void>;
+  refreshWorkspaceAfterChange: () => Promise<void>;
   noteImport: NoteImportController;
   defaultImportNotebookId: string | null;
   onOpenExecutionCenter: () => void;
@@ -149,7 +149,7 @@ export const SettingsPane = ({
   cloud = null,
   isOwner,
   user,
-  refreshWorkspaceAfterImport,
+  refreshWorkspaceAfterChange,
   noteImport,
   defaultImportNotebookId,
   onOpenExecutionCenter,
@@ -360,13 +360,11 @@ export const SettingsPane = ({
             {window.edgeeverDesktop?.backup || (import.meta.env.DEV && !devShowWebExport) ? (
               <DesktopScheduledBackupCard />
             ) : (
-              <DataExportCard refreshWorkspaceAfterImport={refreshWorkspaceAfterImport} />
+              <DataExportCard refreshWorkspaceAfterImport={refreshWorkspaceAfterChange} />
             )}
             <ThirdPartyImportCard controller={noteImport} defaultNotebookId={defaultImportNotebookId} />
           </SettingsGroup>
         );
-      case "sharing":
-        return <ShareManagementCard userId={user?.id ?? null} noteProse={noteProse} />;
       case "ai":
         return (
           <SettingsGroup>
@@ -392,7 +390,7 @@ export const SettingsPane = ({
             <ConnectorsCard
               demoMode={demoMode}
               defaultNotebookId={defaultImportNotebookId}
-              onImported={refreshWorkspaceAfterImport}
+              onImported={refreshWorkspaceAfterChange}
               onOpenMemo={onOpenMemo}
               onOpenNotebook={onOpenNotebook}
             />
@@ -471,68 +469,66 @@ export const SettingsPane = ({
       </header>
 
       <div className="flex min-h-0 min-w-0 flex-1 bg-workspace-canvas">
-        {/* 桌面端布局：全宽滚动 + 居中双栏，避免滚动条悬在卡片边 */}
-        <div className="hidden lg:block flex-1 min-h-0 min-w-0 overflow-y-auto [scrollbar-gutter:stable]">
-          <div
-            className={cn(
-              "mx-auto flex w-full items-start px-6 py-6",
-              activeTab === "sharing" ? "max-w-[1280px] gap-0" : "max-w-5xl gap-6",
-            )}
-          >
-            {/* 左侧垂直 Tab 栏 */}
-            <aside
-              className={cn(
-                "sticky top-6 max-h-[calc(100dvh-7rem)] w-52 shrink-0 flex-col gap-1 overflow-y-auto",
-                activeTab === "sharing" ? "hidden" : "flex",
-              )}
-            >
-              {tabItems.map((item) => {
-                const Icon = item.icon;
-                const isSelected = activeTab === item.key;
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => selectTab(item.key)}
-                    className={cn(
-                      "flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs leading-5 transition-all duration-150 text-left w-full",
-                      isSelected
-                        ? "bg-workspace-selection font-normal text-slate-950"
-                        : "font-normal text-slate-600 hover:bg-workspace-hover hover:text-slate-900"
-                    )}
-                  >
-                    <span className="relative flex h-4 w-4 shrink-0 items-center justify-center">
-                      <Icon className={cn("h-4 w-4 transition-colors", isSelected ? "text-slate-950" : "text-slate-400")} />
-                      {item.key === "system" && deployedUpdateUnseen ? <span className="absolute -right-1 -top-1 h-1.5 w-1.5 rounded-full bg-emerald-500 ring-2 ring-workspace-canvas" /> : null}
-                    </span>
-                    <span className="flex-1 truncate">{item.label}</span>
-                    {item.badge ? (
-                      <span
+        {activeTab === "sharing" ? (
+          <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-4 [scrollbar-gutter:stable] lg:mx-auto lg:w-full lg:max-w-[1280px] lg:px-6 lg:py-6">
+            <Suspense fallback={<SettingsLoadingFallback />}>
+              <ShareManagementCard userId={user?.id ?? null} noteProse={noteProse} onWorkspaceChanged={refreshWorkspaceAfterChange} />
+            </Suspense>
+          </main>
+        ) : (
+          <>
+            {/* 桌面端布局：全宽滚动 + 居中双栏，避免滚动条悬在卡片边 */}
+            <div className="hidden lg:block flex-1 min-h-0 min-w-0 overflow-y-auto [scrollbar-gutter:stable]">
+              <div className="mx-auto flex w-full max-w-5xl items-start gap-6 px-6 py-6">
+                {/* 左侧垂直 Tab 栏 */}
+                <aside className="sticky top-6 max-h-[calc(100dvh-7rem)] w-52 shrink-0 flex flex-col gap-1 overflow-y-auto">
+                  {tabItems.map((item) => {
+                    const Icon = item.icon;
+                    const isSelected = activeTab === item.key;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => selectTab(item.key)}
                         className={cn(
-                          "rounded-full px-1.5 py-0.5 text-[10px] font-normal leading-none tracking-wide",
+                          "flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs leading-5 transition-all duration-150 text-left w-full",
                           isSelected
-                            ? "bg-slate-200/70 text-slate-500"
-                            : "bg-slate-200/50 text-slate-400"
+                            ? "bg-workspace-selection font-normal text-slate-950"
+                            : "font-normal text-slate-600 hover:bg-workspace-hover hover:text-slate-900"
                         )}
                       >
-                        {item.badge}
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </aside>
+                        <span className="relative flex h-4 w-4 shrink-0 items-center justify-center">
+                          <Icon className={cn("h-4 w-4 transition-colors", isSelected ? "text-slate-950" : "text-slate-400")} />
+                          {item.key === "system" && deployedUpdateUnseen ? <span className="absolute -right-1 -top-1 h-1.5 w-1.5 rounded-full bg-emerald-500 ring-2 ring-workspace-canvas" /> : null}
+                        </span>
+                        <span className="flex-1 truncate">{item.label}</span>
+                        {item.badge ? (
+                          <span
+                            className={cn(
+                              "rounded-full px-1.5 py-0.5 text-[10px] font-normal leading-none tracking-wide",
+                              isSelected
+                                ? "bg-slate-200/70 text-slate-500"
+                                : "bg-slate-200/50 text-slate-400"
+                            )}
+                          >
+                            {item.badge}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </aside>
 
-            {/* 右侧设置内容区 */}
-            <main className="flex-1 min-w-0 pb-6">
-              <m.div key={activeTab} className="grid gap-4" {...contentEnterMotion}>
-                <Suspense fallback={<SettingsLoadingFallback />}>
-                  {renderTabContent(activeTab, true)}
-                </Suspense>
-              </m.div>
-            </main>
-          </div>
-        </div>
+                {/* 右侧设置内容区 */}
+                <main className="flex-1 min-w-0 pb-6">
+                  <m.div key={activeTab} className="grid gap-4" {...contentEnterMotion}>
+                    <Suspense fallback={<SettingsLoadingFallback />}>
+                      {renderTabContent(activeTab, true)}
+                    </Suspense>
+                  </m.div>
+                </main>
+              </div>
+            </div>
 
         {/* 移动端布局 */}
         <div className="flex lg:hidden flex-1 flex-col min-h-0 min-w-0 overflow-y-auto [scrollbar-gutter:stable] px-4 py-4">
@@ -608,6 +604,8 @@ export const SettingsPane = ({
             </m.div>
           )}
         </div>
+          </>
+        )}
       </div>
     </div>
   );

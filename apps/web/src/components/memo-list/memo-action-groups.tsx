@@ -174,8 +174,17 @@ export const buildMemoActionGroups = ({
     }] : []),
   ];
 
+  const shared = isShared;
   const canCopyToWeChat = !memo.diagramKind && !memo.structuredTable && !memo.infographic && !memo.poster && !memo.whiteboard;
   const shareExportItems: MemoActionGroup["items"] = [
+    {
+      id: "share",
+      label: t(localMemo ? "sharing.afterSync" : shared ? "sharing.manage" : "sharing.action"),
+      icon: shared ? <Globe className="h-4 w-4 text-slate-950" /> : <Share2 className="h-4 w-4 text-slate-500" />,
+      disabled: localMemo,
+      onSelect: () => onRequestDocumentAction(memo, "share"),
+      notebookSitesMemoId: localMemo ? null : memo.id,
+    },
     ...(canCopyToWeChat ? [{
       id: "copy-wechat",
       label: t("editor.copyToWeChat"),
@@ -218,7 +227,6 @@ export const buildMemoActionGroups = ({
   return [
     { id: "primary", items: primaryItems },
     { id: "organize", items: organizeItems },
-    { id: "share", items: [{ ...shareMemoAction(memo, isShared, t, onRequestDocumentAction) }] },
     { id: "share-export", items: shareExportItems },
     {
       id: "danger",
@@ -231,21 +239,4 @@ export const buildMemoActionGroups = ({
       }],
     },
   ];
-};
-
-export const shareMemoAction = (
-  memo: MemoSummary,
-  isShared: boolean,
-  t: TFunction,
-  onRequestDocumentAction: BuildMemoActionGroupsParams["onRequestDocumentAction"],
-): MemoActionItem => {
-  const localMemo = isLocalMemoId(memo.id);
-  return {
-    id: "share",
-    label: t(localMemo ? "sharing.afterSync" : isShared ? "sharing.manage" : "sharing.action"),
-    icon: isShared ? <Globe className="h-4 w-4 text-slate-950" /> : <Share2 className="h-4 w-4 text-slate-500" />,
-    disabled: localMemo,
-    onSelect: () => onRequestDocumentAction(memo, "share"),
-    notebookSitesMemoId: localMemo ? null : memo.id,
-  };
 };
