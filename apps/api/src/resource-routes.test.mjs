@@ -610,6 +610,82 @@ describe("resource metadata notebook access", () => {
   });
 });
 
+describe("resource detail route", () => {
+  const detailResourceRow = {
+    ...resourceRow,
+    public_code: "res_public_1",
+    workspace_id: "ws_1",
+    folder_id: "rf_root_ws_1",
+    asset_category: "document",
+    name_key: "report.pdf",
+    revision: 1,
+    is_deleted: 0,
+  };
+
+  test("returns an owned resource without reading object storage", async () => {
+    const environment = createEnvironment();
+    environment.storage.resources = { get: () => { throw new Error("Object storage must not be read"); } };
+    const app = createApp(agentAuth, async (_database, workspaceId, resourceId) => (
+      workspaceId === "ws_1" && resourceId === "res_1" ? detailResourceRow : null
+    ));
+
+    const response = await app.request("/api/v1/resources/res_1/detail", {}, environment);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).toMatchObject({
+      resource: {
+        id: "res_1",
+        workspaceId: "ws_1",
+        folderId: "rf_root_ws_1",
+        filename: "report.pdf",
+        url: "/api/v1/resources/res_1/blob",
+      },
+    });
+  });
+
+  test("requires the resource read scope before looking up the row", async () => {
+    const response = await createApp(
+      { ...agentAuth, scopes: [] },
+      () => { throw new Error("Unauthorized database lookup"); },
+    ).request("/api/v1/resources/res_1/detail", {}, createEnvironment());
+
+    expect(response.status).toBe(403);
+    expect((await response.json()).error.code).toBe("forbidden");
+  });
+
+  test("does not reveal a resource from another workspace", async () => {
+    const response = await createApp(
+      { ...agentAuth, workspaceId: "ws_other" },
+      async (_database, workspaceId) => workspaceId === "ws_1" ? detailResourceRow : null,
+    ).request("/api/v1/resources/res_1/detail", {}, createEnvironment());
+
+    expect(response.status).toBe(404);
+    expect((await response.json()).error.code).toBe("resource_not_found");
+  });
+
+  test("enforces attachment folder access", async () => {
+    const response = await createApp(
+      { ...agentAuth, resourceAccess: [], resourceAccessLevel: "read" },
+      async () => detailResourceRow,
+    ).request("/api/v1/resources/res_1/detail", {}, createEnvironment());
+
+    expect(response.status).toBe(403);
+    expect((await response.json()).error.code).toBe("resource_access_denied");
+  });
+
+  test("enforces the owning notebook access", async () => {
+    const environment = notebookEnvironment({ memoNotebookId: "nb_blocked", grantedIds: ["nb_allowed"] });
+    const response = await createApp(
+      restrictedAuth([notebookGrant("nb_allowed")]),
+      async () => detailResourceRow,
+    ).request("/api/v1/resources/res_1/detail", {}, environment);
+
+    expect(response.status).toBe(403);
+    expect((await response.json()).error.code).toBe("notebook_access_denied");
+  });
+});
+
 describe("self-hosted HTTP range and validator headers", () => {
   test("serves 200, 206, and HEAD over Bun.serve with Content-Length, ETag, Last-Modified, and no chunked encoding", async () => {
     const directory = await mkdtemp(join(tmpdir(), "edgeever-948-test-"));

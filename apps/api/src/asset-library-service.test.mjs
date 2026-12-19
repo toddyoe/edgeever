@@ -12,6 +12,7 @@ import {
   deleteResourceFolder,
   deleteResourceEntry,
   listAssetLibrary,
+  listAssetFolderSearchHits,
   moveAssetEntries,
   readEditableResourceContent,
   renameResource,
@@ -81,6 +82,70 @@ const createFixture = () => {
 };
 
 describe("attachment library service", () => {
+  test("returns matching folders and their matching descendants independently", async () => {
+    const { context } = createFixture();
+    const matched = await createResourceFolder(context(), {
+      parentId: "rf_root_ws_assets",
+      name: "anyone",
+    });
+    const nested = await createResourceFolder(context(), {
+      parentId: matched.id,
+      name: "anything",
+    });
+    await createTextResource(context(), {
+      folderId: matched.id,
+      filename: "any.py",
+      bytes: new TextEncoder().encode("direct child"),
+    });
+    await createTextResource(context(), {
+      folderId: nested.id,
+      filename: "any-deep.py",
+      bytes: new TextEncoder().encode("nested child"),
+    });
+
+    const database = context().env.storage.db;
+    const roots = [{ key: "root", workspaceId: "ws_assets", folderId: "rf_root_ws_assets" }];
+    await createTextResource(context(), {
+      folderId: "rf_root_ws_assets",
+      filename: "anytime.txt",
+      bytes: new TextEncoder().encode("outside"),
+    });
+    const hits = (await listAssetFolderSearchHits(database, { query: "any", roots })).get("root") ?? [];
+    expect(hits.map((hit) => `${hit.targetType}:${hit.title}`).sort()).toEqual([
+      "resource:any-deep.py",
+      "resource:any.py",
+      "folder:anyone",
+      "folder:anything",
+      "resource:anytime.txt",
+    ].sort());
+    expect(hits).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        targetType: "folder",
+        id: matched.id,
+        relativePath: "anyone",
+        folderPath: "",
+      }),
+      expect.objectContaining({
+        targetType: "resource",
+        title: "any.py",
+        relativePath: "anyone / any.py",
+        folderPath: "anyone",
+      }),
+      expect.objectContaining({
+        targetType: "folder",
+        id: nested.id,
+        relativePath: "anyone / anything",
+        folderPath: "anyone",
+      }),
+      expect.objectContaining({
+        targetType: "resource",
+        title: "any-deep.py",
+        relativePath: "anyone / anything / any-deep.py",
+        folderPath: "anyone / anything",
+      }),
+    ]));
+  });
+
   test("creates empty and filled text files and enforces optimistic concurrency", async () => {
     const { context, sqlite } = createFixture();
     const rootId = "rf_root_ws_assets";

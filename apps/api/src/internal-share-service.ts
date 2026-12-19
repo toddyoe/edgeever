@@ -17,6 +17,7 @@ import {
   type InternalSharePermission,
   type InternalShareCreateInput,
   type InternalShareRecipient,
+  type AssetSearchHitsResponse,
   type ResourceFolderItemsResponse,
   type SharedWithMeAsset,
   type SharedWithMeMemoDetail,
@@ -29,6 +30,7 @@ import type { AuditActor } from "./api-context";
 import {
   getResourceFolderBreadcrumb,
   getResourceFolderBreadcrumbs,
+  listAssetFolderSearchHits,
   mapResourceFolder,
 } from "./asset-library-service";
 import { AppError } from "./app-error";
@@ -1638,6 +1640,33 @@ export const listSharedWithMeAssetFolderItems = async (
       ? encodeCursor(last.created_at, last.id)
       : null,
   };
+};
+export const listSharedWithMeAssetFolderSearchHits = async (
+  db: DatabaseAdapter,
+  input: {
+    userId: string;
+    viewerWorkspaceId: string;
+    folderId: string;
+    query?: string | null;
+    limit?: number;
+  },
+): Promise<AssetSearchHitsResponse> => {
+  // Recipients may only search folders that sit inside a share granted to them.
+  const folder = await getSharedWithMeAssetFolderRow(
+    db,
+    input.userId,
+    input.viewerWorkspaceId,
+    input.folderId,
+  );
+  if (!folder) throw new AppError("not_found", "Shared attachment folder not found", 404);
+  const query = input.query?.trim() ?? "";
+  if (!query) return { hits: [] };
+  const hits = await listAssetFolderSearchHits(db, {
+    query,
+    roots: [{ key: "root", workspaceId: folder.workspace_id, folderId: folder.id }],
+    limitPerRoot: clampNumber(input.limit ?? 50, 1, 100),
+  });
+  return { hits: hits.get("root") ?? [] };
 };
 export const listSharedWithMeNotebooks = async (
   db: DatabaseAdapter,

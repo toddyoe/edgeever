@@ -120,6 +120,7 @@ import type {
   ResourceFolderBreadcrumbItem,
   ResourceFolderItemsResponse,
   ResourceFolderTreeItem,
+  AssetSearchHitsResponse,
   ResourceContent,
   ResourceStorageSummary,
   AssetShare,
@@ -712,6 +713,19 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       if (options.includeRecursiveCounts) search.set("includeRecursiveCounts", "1");
       return request<ResourceFolderItemsResponse>(
         `/api/v1/assets/received/folders/${encodeURIComponent(folderId)}/items${search.size ? `?${search}` : ""}`,
+        { signal: options.signal },
+      );
+    },
+    listSharedWithMeAssetFolderSearchHits: (folderId: string, options: {
+      query?: string | null;
+      limit?: number;
+      signal?: AbortSignal;
+    } = {}) => {
+      const search = new URLSearchParams();
+      if (options.query?.trim()) search.set("query", options.query.trim());
+      if (options.limit) search.set("limit", String(options.limit));
+      return request<AssetSearchHitsResponse>(
+        `/api/v1/assets/received/folders/${encodeURIComponent(folderId)}/search-hits${search.size ? `?${search}` : ""}`,
         { signal: options.signal },
       );
     },
@@ -1753,6 +1767,9 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
 
     listResources: () => request<ListResourcesResponse>("/api/v1/resources"),
 
+    getResource: (resourceId: string) =>
+      request<ResourceResponse>(`/api/v1/resources/${encodeURIComponent(resourceId)}/detail`),
+
     listAssetLibrary: (options: {
       category?: "image" | "document" | "other" | null;
       folderId?: string | null;
@@ -1789,6 +1806,20 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       if (options.limit) search.set("limit", String(options.limit));
       return request<ResourceFolderItemsResponse>(
         `/api/v1/assets/folders/${encodeURIComponent(folderId)}/items${search.size ? `?${search}` : ""}`,
+      );
+    },
+
+    listAssetFolderSearchHits: (folderId: string, options: {
+      query?: string | null;
+      limit?: number;
+      signal?: AbortSignal;
+    } = {}) => {
+      const search = new URLSearchParams();
+      if (options.query?.trim()) search.set("query", options.query.trim());
+      if (options.limit) search.set("limit", String(options.limit));
+      return request<AssetSearchHitsResponse>(
+        `/api/v1/assets/folders/${encodeURIComponent(folderId)}/search-hits${search.size ? `?${search}` : ""}`,
+        { signal: options.signal },
       );
     },
 
