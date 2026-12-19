@@ -180,9 +180,14 @@ export const deleteReleasedResourceObjects = async (
   }
 };
 
-export const validateAttachmentUpload = (size: number) => {
-  if (size <= 0 || size > MAX_ATTACHMENT_UPLOAD_BYTES) {
-    throw new AppError("upload_too_large", "Attachment must be between 1 byte and 1 GiB.", 413);
+export const validateAttachmentUpload = (size: number, options: { allowEmpty?: boolean } = {}) => {
+  const minimum = options.allowEmpty ? 0 : 1;
+  if (size < minimum || size > MAX_ATTACHMENT_UPLOAD_BYTES) {
+    throw new AppError(
+      "upload_too_large",
+      options.allowEmpty ? "Attachment must be at most 1 GiB." : "Attachment must be between 1 byte and 1 GiB.",
+      413,
+    );
   }
 };
 
@@ -696,9 +701,9 @@ export const createImageResource = async (
 
 export const createAttachmentResource = async (
   context: AppContext,
-  input: ResourceCreateInput,
+  input: ResourceCreateInput & { allowEmptyContent?: boolean },
 ): Promise<Resource> => {
-  validateAttachmentUpload(input.bytes.byteLength);
+  validateAttachmentUpload(input.bytes.byteLength, { allowEmpty: input.allowEmptyContent });
   return storeResource(context, {
     ...input,
     kind: "attachment",
@@ -719,6 +724,7 @@ export const replaceResourceContent = async (
     mimeType: string;
     bytes: Uint8Array;
     actor: AuditActor;
+    allowEmptyContent?: boolean;
   },
 ): Promise<Resource> => {
   const workspaceId = getWorkspaceId(context);
@@ -729,7 +735,7 @@ export const replaceResourceContent = async (
   }
 
   if (current.kind === "image") validateImageUpload(input.mimeType, input.bytes.byteLength);
-  else validateAttachmentUpload(input.bytes.byteLength);
+  else validateAttachmentUpload(input.bytes.byteLength, { allowEmpty: input.allowEmptyContent });
 
   const filename = (input.preserveFilename ? current.filename : normalizeFilename(input.filename)) || current.filename || input.resourceId;
   const mimeType = input.mimeType || "application/octet-stream";
