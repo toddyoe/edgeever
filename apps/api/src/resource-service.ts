@@ -186,9 +186,14 @@ export const deleteReleasedResourceObjects = async (
   }
 };
 
-export const validateAttachmentUpload = (size: number) => {
-  if (size <= 0 || size > MAX_ATTACHMENT_UPLOAD_BYTES) {
-    throw new AppError("upload_too_large", "Attachment must be between 1 byte and 1 GiB.", 413);
+export const validateAttachmentUpload = (size: number, options: { allowEmpty?: boolean } = {}) => {
+  const minimum = options.allowEmpty ? 0 : 1;
+  if (size < minimum || size > MAX_ATTACHMENT_UPLOAD_BYTES) {
+    throw new AppError(
+      "upload_too_large",
+      options.allowEmpty ? "Attachment must be at most 1 GiB." : "Attachment must be between 1 byte and 1 GiB.",
+      413,
+    );
   }
 };
 
@@ -712,9 +717,9 @@ export const createImageResource = async (
 
 export const createAttachmentResource = async (
   context: AppContext,
-  input: ResourceCreateInput,
+  input: ResourceCreateInput & { allowEmptyContent?: boolean },
 ): Promise<Resource> => {
-  validateAttachmentUpload(input.bytes.byteLength);
+  validateAttachmentUpload(input.bytes.byteLength, { allowEmpty: input.allowEmptyContent });
   await assertInstanceUploadAllowed(context.env, input.bytes.byteLength, MAX_ATTACHMENT_UPLOAD_BYTES);
   return storeResource(context, {
     ...input,
@@ -736,6 +741,7 @@ export const replaceResourceContent = async (
     mimeType: string;
     bytes: Uint8Array;
     actor: AuditActor;
+    allowEmptyContent?: boolean;
   },
 ): Promise<Resource> => {
   const workspaceId = getWorkspaceId(context);
@@ -745,8 +751,11 @@ export const replaceResourceContent = async (
     throw new AppError("resource_conflict", "The resource changed after it was read.", 409);
   }
 
-  if (current.kind === "image") validateImageUpload(input.mimeType, input.bytes.byteLength);
-  else validateAttachmentUpload(input.bytes.byteLength);
+  if (current.kind === "image") {
+    validateImageUpload(input.mimeType, input.bytes.byteLength);
+  } else {
+    validateAttachmentUpload(input.bytes.byteLength, { allowEmpty: input.allowEmptyContent });
+  }
   await assertInstanceUploadAllowed(
     context.env,
     input.bytes.byteLength,
