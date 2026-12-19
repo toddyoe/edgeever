@@ -2810,7 +2810,7 @@ export const enUS = {
       document: "Documents",
       other: "Other",
     },
-    searchPlaceholder: "Search attachment names or source notes...",
+    searchPlaceholder: "Search files or folders",
     gridView: "Grid view",
     listView: "List view",
     unnamedMemo: "Untitled note",

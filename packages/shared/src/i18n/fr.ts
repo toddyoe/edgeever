@@ -3023,7 +3023,7 @@ export const fr = {
       document: "Documents",
       other: "Autres"
     },
-    searchPlaceholder: "Rechercher des noms de pièces jointes ou des notes sources…",
+    searchPlaceholder: "Rechercher des fichiers ou des dossiers",
     gridView: "Vue en grille",
     listView: "Vue en liste",
     unnamedMemo: "Note sans titre",

@@ -3023,7 +3023,7 @@ export const de = {
       "document": "Dokumente",
       "other": "Sonstige"
     },
-    "searchPlaceholder": "Anhangsnamen oder Quellnotizen suchen...",
+    "searchPlaceholder": "Dateien oder Ordner suchen",
     "gridView": "Rasteransicht",
     "listView": "Listenansicht",
     "unnamedMemo": "Unbenannte Notiz",
