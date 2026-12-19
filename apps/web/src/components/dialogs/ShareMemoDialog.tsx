@@ -8,10 +8,10 @@ import {
   Share2,
   Trash2,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { ShareRevokeConfirmDialog } from "./ConfirmDialogs";
+import { ShareRevokeConfirmDialog, useRevokeConfirm } from "./ConfirmDialogs";
 import {
   memoSharePathSegment,
   PUBLIC_NOTE_SHARE_PREFIX,
@@ -36,6 +36,7 @@ import { api, ApiRequestError, getConfiguredDesktopApiBaseUrl } from "@/lib/api"
 import { isMobileAppShell, resolveBillingLink } from "@/lib/cloud-tier";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
+import { useCopyFeedback } from "@/lib/use-copy-feedback";
 import { MemoNotebookSites } from "../MemoNotebookSites";
 
 import { memoShareQueryKey } from "@/lib/memo-share-query";
@@ -72,12 +73,10 @@ export const ShareMemoDialog = ({
   const desktopClient = typeof window !== "undefined" && window.edgeeverDesktop?.isAvailable === true;
   const billingLink = isMobileAppShell() ? null : resolveBillingLink(session?.cloud?.billingUrl, desktopClient);
   const [activeTab, setActiveTab] = useState<"public" | "internal">(initialTab);
-  const [revokeConfirmOpen, setRevokeConfirmOpen] = useState(false);
-  const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
   const [copyTarget, setCopyTarget] = useState<"link" | "markdown">("link");
   const [codeLength, setCodeLength] = useState(SHARE_ADDRESS_DEFAULT_LENGTH);
   const [trackViews, setTrackViews] = useState(false);
-  const copyResetTimerRef = useRef<number | null>(null);
+  const { state: copyState, copy: markCopied, reset: resetCopyState } = useCopyFeedback(3000, { resetOnError: true });
   const queryKey = memoShareQueryKey(memoId);
   const shareQuery = useQuery({
     queryKey,
@@ -138,6 +137,16 @@ export const ShareMemoDialog = ({
       invalidateShares();
     },
   });
+  const revokeConfirm = useRevokeConfirm({
+    isWorking: revokeMutation.isPending,
+    error: revokeMutation.error?.message,
+    onConfirm: (close) => revokeMutation.mutate(memoId, {
+      onSuccess: () => {
+        close();
+        onOpenChange(false);
+      },
+    }),
+  });
   useEffect(() => {
     createMutation.reset();
     trackingMutation.reset();
@@ -146,16 +155,13 @@ export const ShareMemoDialog = ({
     slugMutation.reset();
     expiryMutation.reset();
     revokeMutation.reset();
-    setCopyState("idle");
+    resetCopyState();
     setCopyTarget("link");
     setCodeLength(SHARE_ADDRESS_DEFAULT_LENGTH);
     setTrackViews(false);
     setActiveTab(initialTab);
-    setRevokeConfirmOpen(false);
+    revokeConfirm.reset();
   }, [memoId, open, initialTab]);
-  useEffect(() => () => {
-    if (copyResetTimerRef.current !== null) window.clearTimeout(copyResetTimerRef.current);
-  }, []);
 
   const share = shareQuery.data?.share ?? null;
   const revealedPassword = share?.passwordProtected ? share.password ?? "" : "";
@@ -168,18 +174,9 @@ export const ShareMemoDialog = ({
   const error = shareQuery.error || createMutation.error || trackingMutation.error || passwordMutation.error || presentationMutation.error || (slugTaken ? null : slugMutation.error) || (expiryInvalid ? null : expiryMutation.error) || revokeMutation.error;
   const shareTrackViews = share?.trackViews === true;
 
-  const markCopied = (target: "link" | "markdown", copied: boolean) => {
-    setCopyTarget(target);
-    setCopyState(copied ? "copied" : "error");
-    if (copyResetTimerRef.current !== null) window.clearTimeout(copyResetTimerRef.current);
-    copyResetTimerRef.current = window.setTimeout(() => {
-      setCopyState("idle");
-      copyResetTimerRef.current = null;
-    }, 3000);
-  };
-
   const copyValue = async (target: "link" | "markdown", value: string) => {
-    markCopied(target, await copyTextToClipboard(value));
+    setCopyTarget(target);
+    await markCopied(() => copyTextToClipboard(value));
   };
 
   const copyLinkValue = () => {
@@ -204,7 +201,7 @@ export const ShareMemoDialog = ({
     <Button
       variant="danger"
       disabled={isWorking}
-      onClick={() => setRevokeConfirmOpen(true)}
+      onClick={revokeConfirm.request}
     >
       <Trash2 className="h-4 w-4" />
       {t("sharing.revoke")}
@@ -403,17 +400,12 @@ export const ShareMemoDialog = ({
         </>
       )}
     </ShareDialogFrame>
-    {revokeConfirmOpen ? (
+    {revokeConfirm.open ? (
       <ShareRevokeConfirmDialog
-        isWorking={revokeMutation.isPending}
-        error={revokeMutation.error?.message}
-        onCancel={() => { if (!revokeMutation.isPending) setRevokeConfirmOpen(false); }}
-        onConfirm={() => revokeMutation.mutate(memoId, {
-          onSuccess: () => {
-            setRevokeConfirmOpen(false);
-            onOpenChange(false);
-          },
-        })}
+        isWorking={revokeConfirm.isWorking}
+        error={revokeConfirm.error}
+        onCancel={revokeConfirm.cancel}
+        onConfirm={revokeConfirm.confirm}
       />
     ) : null}
     </>
