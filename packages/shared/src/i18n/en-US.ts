@@ -1,10 +1,12 @@
 import { errorScreensEnUS } from "./error-screens-en-US";
 import { noteImportEnUS } from "./note-import/en-US";
+import { shareManagementEnUS } from "./share-management/en-US";
 import { memoTemplateSeedTranslations } from "../memo-template-seeds";
 
 // Shared by the PWA and native mobile clients.
 export const enUS = {
   noteImport: noteImportEnUS,
+  shareManagement: shareManagementEnUS,
   notebookAppearance: {
     inversion: "Invert",
     invertOff: "Off",

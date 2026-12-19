@@ -685,19 +685,19 @@ export const MemoListPane = ({
     onImportMarkdownFiles(Array.from(event.dataTransfer.files));
   };
 
-  const requestContextDocumentAction = (memo: MemoSummary, action: MemoDocumentAction) => {
+  const requestContextDocumentAction = useCallback((memo: MemoSummary, action: MemoDocumentAction) => {
     const printWindow = action === "export-pdf" ? preopenNotePrintWindow() : undefined;
     onRequestDocumentAction(memo.id, action, printWindow);
-  };
+  }, [onRequestDocumentAction]);
 
-  const handleCopyContextMemoId = async (memo: MemoSummary) => {
+  const handleCopyContextMemoId = useCallback(async (memo: MemoSummary) => {
     if (isLocalMemoId(memo.id)) return;
     const copied = await copyTextToClipboard(memo.id);
     setMemoIdCopyNotice({ status: copied ? "copied" : "error", id: memo.id });
     window.setTimeout(() => setMemoIdCopyNotice(null), copied ? 2200 : 3000);
-  };
+  }, []);
 
-  const handleCopyContextMemoToWeChat = async (memo: MemoSummary) => {
+  const handleCopyContextMemoToWeChat = useCallback(async (memo: MemoSummary) => {
     if (memo.diagramKind || memo.structuredTable || memo.infographic || memo.poster || memo.whiteboard || wechatCopyPendingRef.current) return;
     wechatCopyPendingRef.current = true;
     if (wechatCopyNoticeTimerRef.current !== null) {
@@ -719,9 +719,24 @@ export const MemoListPane = ({
       wechatCopyPendingRef.current = false;
       setWechatCopyPending(false);
     }
-  };
+  }, [onCopyMemoToWeChat]);
 
-  const buildMemoActionGroups = (memo: MemoSummary): MemoActionGroup[] => {
+  const handleToggleMemo = useCallback((memoId: string, event?: MouseEvent<HTMLElement>) => {
+    const currentIndex = visibleMemoIds.indexOf(memoId);
+    const anchorIndex = lastSelectedMemoId ? visibleMemoIds.indexOf(lastSelectedMemoId) : -1;
+
+    if (event?.shiftKey && currentIndex >= 0 && anchorIndex >= 0) {
+      const start = Math.min(currentIndex, anchorIndex);
+      const end = Math.max(currentIndex, anchorIndex);
+      onToggleMemo(memoId, visibleMemoIds.slice(start, end + 1));
+    } else {
+      onToggleMemo(memoId);
+    }
+
+    setLastSelectedMemoId(memoId);
+  }, [lastSelectedMemoId, onToggleMemo, visibleMemoIds]);
+
+  const buildMemoActionGroups = useCallback((memo: MemoSummary): MemoActionGroup[] => {
     const localMemo = isLocalMemoId(memo.id);
     const primaryItems: MemoActionGroup["items"] = [
       {
@@ -869,9 +884,29 @@ export const MemoListPane = ({
         }],
       },
     ];
-  };
+  }, [
+    canCreateMemo,
+    contextShareQuery.data,
+    handleCopyContextMemoId,
+    handleCopyContextMemoToWeChat,
+    handleToggleMemo,
+    isPinning,
+    moveNotebookOptions,
+    onDeleteMemo,
+    onDuplicateMemo,
+    onMoveMemo,
+    onOpenMemo,
+    onRestoreMemo,
+    onTogglePinMemo,
+    requestContextDocumentAction,
+    t,
+    view,
+  ]);
 
-  const activeMemoActionGroups = activeMemoActionsTarget ? buildMemoActionGroups(activeMemoActionsTarget) : [];
+  const activeMemoActionGroups = useMemo(
+    () => (activeMemoActionsTarget ? buildMemoActionGroups(activeMemoActionsTarget) : []),
+    [activeMemoActionsTarget, buildMemoActionGroups]
+  );
 
   useEffect(() => {
     const nextTargetId = resolveSelectionMoveTargetNotebookId(
@@ -1053,21 +1088,6 @@ export const MemoListPane = ({
     setMobileMoveOpen(false);
     setMobileMoreOpen(false);
   }, [selectionMode, setDesktopActionsOpen, setDesktopFilterOpen, setDesktopSortOpen, setMobileListActionsOpen, setMobileMoreOpen, setMobileMoveOpen]);
-
-  const handleToggleMemo = (memoId: string, event?: MouseEvent<HTMLElement>) => {
-    const currentIndex = visibleMemoIds.indexOf(memoId);
-    const anchorIndex = lastSelectedMemoId ? visibleMemoIds.indexOf(lastSelectedMemoId) : -1;
-
-    if (event?.shiftKey && currentIndex >= 0 && anchorIndex >= 0) {
-      const start = Math.min(currentIndex, anchorIndex);
-      const end = Math.max(currentIndex, anchorIndex);
-      onToggleMemo(memoId, visibleMemoIds.slice(start, end + 1));
-    } else {
-      onToggleMemo(memoId);
-    }
-
-    setLastSelectedMemoId(memoId);
-  };
 
   const handleSelectAllVisibleMemos = () => {
     if (visibleMemoIds.length === 0) {

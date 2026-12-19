@@ -1,9 +1,11 @@
 import { noteImportEs } from "./note-import/es";
+import { shareManagementEs } from "./share-management/es";
 import { memoTemplateSeedTranslations } from "../memo-template-seeds";
 
 // Shared by the PWA and native mobile clients.
 export const es = {
   noteImport: noteImportEs,
+  shareManagement: shareManagementEs,
   "notebookAppearance": {
     "inversion": "Invertir",
     "invertOff": "Desactivado",

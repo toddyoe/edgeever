@@ -1,9 +1,11 @@
 import { noteImportRu } from "./note-import/ru";
+import { shareManagementRu } from "./share-management/ru";
 import { memoTemplateSeedTranslations } from "../memo-template-seeds";
 
 // Shared by the PWA and native mobile clients.
 export const ru = {
   noteImport: noteImportRu,
+  shareManagement: shareManagementRu,
   notebookAppearance: {
     inversion: "Инверсия",
     invertOff: "Выключена",

@@ -807,7 +807,7 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       kind: ShareManagementKind,
       contentId: string,
       resourceId: string,
-      options: { download?: boolean; method?: ShareManagementMethod; shareId?: string } = {},
+      options: ShareManagementRecordScope & { download?: boolean } = {},
     ) => resources.getResourceBlob(
       `/api/v1/share-management/resource-bytes/${direction}/${kind}/${encodeURIComponent(contentId)}/${encodeURIComponent(resourceId)}${shareManagementScopeQuery(options, options.download ? { download: "1" } : {})}`,
     ),

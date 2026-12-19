@@ -1,9 +1,11 @@
 import { noteImportJa } from "./note-import/ja";
+import { shareManagementJa } from "./share-management/ja";
 import { memoTemplateSeedTranslations } from "../memo-template-seeds";
 
 // Shared by the PWA and native mobile clients.
 export const ja = {
   noteImport: noteImportJa,
+  shareManagement: shareManagementJa,
   notebookAppearance: {
     inversion: "反転",
     invertOff: "なし",
