@@ -76,17 +76,18 @@ describe("public memo share pages", () => {
   test("recognizes canonical and legacy single-note share paths", () => {
     expect(parsePublicMemoSharePagePath(`/share/note/${token}`)).toEqual({ segment: token, markdown: false });
     expect(parsePublicMemoSharePagePath(`/share/note/${token}.md`)).toEqual({ segment: token, markdown: true });
+    expect(parsePublicMemoSharePagePath(`/share/note/${token}/raw`)).toEqual({ segment: token, markdown: true });
     expect(parsePublicMemoSharePagePath(`/share/note/${token}/`)).toEqual({ segment: token, markdown: false });
     expect(parsePublicMemoSharePagePath("/share/note/Meeting-Notes.md")).toEqual({ segment: "meeting-notes", markdown: true });
-    expect(parsePublicMemoSharePagePath("/share/note/Meeting%2DNotes.md")).toEqual({ segment: "meeting-notes", markdown: true });
+    expect(parsePublicMemoSharePagePath("/share/note/Meeting-Notes/raw")).toEqual({ segment: "meeting-notes", markdown: true });
+    expect(parsePublicMemoSharePagePath("/share/note/Meeting%2DNotes/raw")).toEqual({ segment: "meeting-notes", markdown: true });
     expect(parsePublicMemoSharePagePath(`/share/${token}`)).toEqual({ segment: token, markdown: false });
     expect(parsePublicMemoSharePagePath(`/share/${token}.md`)).toEqual({ segment: token, markdown: true });
-    expect(parsePublicMemoSharePagePath(`/share/note/${token}`)).toEqual({ segment: token, markdown: false });
-    expect(parsePublicMemoSharePagePath(`/share/note/${token}.md`)).toEqual({ segment: token, markdown: true });
-    expect(parsePublicMemoSharePagePath(`/share/note/${token}/raw`)).toEqual({ segment: token, markdown: true });
+    expect(parsePublicMemoSharePagePath(`/share/${token}/raw`)).toEqual({ segment: token, markdown: true });
     expect(parsePublicMemoSharePagePath(`/share/${token}/`)).toEqual({ segment: token, markdown: false });
     expect(parsePublicMemoSharePagePath(`/share/note/${token}/`)).toEqual({ segment: token, markdown: false });
     expect(parsePublicMemoSharePagePath("/share/Meeting-Notes.md")).toEqual({ segment: "meeting-notes", markdown: true });
+    expect(parsePublicMemoSharePagePath("/share/Meeting-Notes/raw")).toEqual({ segment: "meeting-notes", markdown: true });
     expect(parsePublicMemoSharePagePath("/share/note")).toEqual({ segment: "note", markdown: false });
     expect(isPublicMemoSharePagePath(`/share/note/${token}`)).toBe(true);
     expect(isPublicMemoSharePagePath(`/share/notebook/${token}`)).toBe(false);
@@ -102,13 +103,13 @@ describe("public memo share pages", () => {
     expect(response.headers.get("content-type")).toContain("text/html");
     expect(response.headers.get("x-robots-tag")).toBe(PUBLIC_PAGE_ROBOTS);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(response.headers.get("link")).toBe(`<https://note.example/share/note/${token}.md>; rel="alternate"; type="text/markdown"`);
+    expect(response.headers.get("link")).toBe(`<https://note.example/share/note/${token}/raw>; rel="alternate"; type="text/markdown"`);
     expect(response.headers.get("etag")).toBeNull();
     const html = await response.text();
     expect(html).toContain(`<title>A $&amp; $&#39; $$ &lt;script&gt; · EdgeEver</title>`);
     expect(html).toContain(`<meta name="robots" content="${PUBLIC_PAGE_ROBOTS}">`);
     expect(html).toContain(`rel="canonical" href="https://note.example/share/note/${token}"`);
-    expect(html).toContain(`rel="alternate" type="text/markdown" href="https://note.example/share/note/${token}.md"`);
+    expect(html).toContain(`rel="alternate" type="text/markdown" href="https://note.example/share/note/${token}/raw"`);
     expect(html).toContain("Hello &lt;script&gt;secret()&lt;/script&gt;");
     expect(html).not.toContain("<script>secret()");
     expect(html).toContain('<div id="root"><article id="edgeever-shared-note"');
@@ -180,11 +181,13 @@ describe("public memo share pages", () => {
 
   test("returns markdown for the direct link and for an explicit markdown accept", async () => {
     const sqlite = createDatabase();
-    const direct = await render(sqlite, `/share/note/${token}.md`, "text/html");
-    expect(direct.status).toBe(200);
-    expect(direct.headers.get("content-type")).toContain("text/markdown");
-    expect(direct.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(await direct.text()).toBe("# A $& $' $$ <script>\n\nHello <script>secret()</script>\n");
+    for (const path of [`/share/note/${token}.md`, `/share/note/${token}/raw`, `/share/${token}/raw`]) {
+      const direct = await render(sqlite, path, "text/html");
+      expect(direct.status).toBe(200);
+      expect(direct.headers.get("content-type")).toContain("text/markdown");
+      expect(direct.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(await direct.text()).toBe("# A $& $' $$ <script>\n\nHello <script>secret()</script>\n");
+    }
 
     const negotiated = await render(sqlite, `/share/${token}`, "text/markdown, */*");
     expect(negotiated.headers.get("content-type")).toContain("text/markdown");
@@ -224,11 +227,27 @@ describe("public memo share pages", () => {
 
     const lockedMarkdown = await render(sqlite, `/share/${token}.md`);
     expect(lockedMarkdown.status).toBe(403);
-    expect(await lockedMarkdown.text()).toBe(PUBLIC_SHARE_MARKDOWN_PASSWORD);
+    expect(await lockedMarkdown.text()).toBe("This shared note requires a password.\n");
+
+    const lockedBrowserMarkdown = await render(
+      sqlite,
+      `/share/${token}.md`,
+      "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    );
+    expect(lockedBrowserMarkdown.status).toBe(200);
+    expect(lockedBrowserMarkdown.headers.get("content-type")).toContain("text/html");
+    const lockedBrowserHtml = await lockedBrowserMarkdown.text();
+    expect(lockedBrowserHtml).toContain('<script type="module" src="/src/main.tsx"></script>');
+    expect(lockedBrowserHtml).not.toContain("secret()");
+    expect(lockedBrowserHtml).toContain("This shared note requires a password.");
+
+    const lockedRaw = await render(sqlite, `/share/${token}/raw`);
+    expect(lockedRaw.status).toBe(403);
+    expect(await lockedRaw.text()).toBe("This shared note requires a password.\n");
 
     const lockedBrowserRaw = await render(
       sqlite,
-      `/share/note/${token}/raw`,
+      `/share/${token}/raw`,
       "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     );
     expect(lockedBrowserRaw.status).toBe(200);
@@ -237,10 +256,6 @@ describe("public memo share pages", () => {
     expect(lockedBrowserRawHtml).toContain('<script type="module" src="/src/main.tsx"></script>');
     expect(lockedBrowserRawHtml).not.toContain("secret()");
     expect(lockedBrowserRawHtml).toContain("This shared note requires a password.");
-
-    const lockedRaw = await render(sqlite, `/share/note/${token}/raw`);
-    expect(lockedRaw.status).toBe(403);
-    expect(await lockedRaw.text()).toBe(PUBLIC_SHARE_MARKDOWN_PASSWORD);
   });
 
   test("serves a custom address like the token and keeps password-protected notes out", async () => {
@@ -251,13 +266,13 @@ describe("public memo share pages", () => {
     const html = await page.text();
     expect(html).toContain("Hello &lt;script&gt;secret()&lt;/script&gt;");
     expect(html).toContain('rel="canonical" href="https://note.example/share/note/meeting-notes"');
-    expect(page.headers.get("link")).toBe('<https://note.example/share/note/meeting-notes.md>; rel="alternate"; type="text/markdown"');
+    expect(page.headers.get("link")).toBe('<https://note.example/share/note/meeting-notes/raw>; rel="alternate"; type="text/markdown"');
 
     const canonicalPage = await render(sqlite, "/share/note/Meeting-Notes");
     const canonicalHtml = await canonicalPage.text();
     expect(canonicalHtml).toContain("Hello &lt;script&gt;secret()&lt;/script&gt;");
     expect(canonicalHtml).toContain('rel="canonical" href="https://note.example/share/note/meeting-notes"');
-    expect(canonicalPage.headers.get("link")).toBe('<https://note.example/share/note/meeting-notes.md>; rel="alternate"; type="text/markdown"');
+    expect(canonicalPage.headers.get("link")).toBe('<https://note.example/share/note/meeting-notes/raw>; rel="alternate"; type="text/markdown"');
 
     const markdown = await render(sqlite, "/share/meeting-notes.md");
     expect(markdown.status).toBe(200);
@@ -265,6 +280,12 @@ describe("public memo share pages", () => {
     const encodedMarkdown = await render(sqlite, "/share/note/Meeting%2DNotes.md");
     expect(encodedMarkdown.status).toBe(200);
     expect(await encodedMarkdown.text()).toContain("Hello <script>secret()</script>");
+    const raw = await render(sqlite, "/share/note/Meeting-Notes/raw");
+    expect(raw.status).toBe(200);
+    expect(await raw.text()).toContain("Hello <script>secret()</script>");
+    const legacyRaw = await render(sqlite, "/share/meeting-notes/raw");
+    expect(legacyRaw.status).toBe(200);
+    expect(await legacyRaw.text()).toContain("Hello <script>secret()</script>");
 
     const missing = await render(sqlite, "/share/note/other-notes.md");
     expect(missing.status).toBe(404);
@@ -276,7 +297,7 @@ describe("public memo share pages", () => {
     const lockedMarkdown = await render(sqlite, "/share/meeting-notes.md");
     expect(lockedMarkdown.status).toBe(403);
     expect(await lockedMarkdown.text()).not.toContain("secret()");
-    const lockedRaw = await render(sqlite, "/share/note/meeting-notes/raw");
+    const lockedRaw = await render(sqlite, "/share/meeting-notes/raw");
     expect(lockedRaw.status).toBe(403);
     expect(await lockedRaw.text()).not.toContain("secret()");
   });
@@ -345,7 +366,7 @@ describe("public memo share pages", () => {
     expect(webConfig).not.toContain("VitePWA");
     expect(cleanupSw).toContain("self.registration.unregister()");
     const { isWorkspaceNavigation } = await import("../../web/src/lib/workspace-route.ts");
-    for (const path of ["/share/token", "/share/note/token", "/s/slug", "/form/token", "/mobile-edit.html", "/note-print.html", "/tiptap-ime-test.html"]) {
+    for (const path of ["/share/token", "/share/token/raw", "/share/note/token", "/share/note/token/raw", "/s/slug", "/form/token", "/mobile-edit.html", "/note-print.html", "/tiptap-ime-test.html"]) {
       expect(isWorkspaceNavigation({ request: { mode: "navigate" }, url: new URL(path, "https://example.org"), sameOrigin: true })).toBe(false);
     }
   });
@@ -395,7 +416,7 @@ describe("expiring and counted share pages", () => {
       expect((await render(sqlite, `/share/${token}.md`)).status).toBe(200);
       expect(viewCount(sqlite)).toBe(0);
       sqlite.query("UPDATE memo_shares SET track_views = 1 WHERE token = ?").run(token);
-      expect((await render(sqlite, `/share/${token}.md`)).status).toBe(200);
+      expect((await render(sqlite, `/share/note/${token}/raw`)).status).toBe(200);
       expect(viewCount(sqlite)).toBe(1);
       sqlite.query("UPDATE memo_shares SET track_views = 0 WHERE token = ?").run(token);
       expect((await render(sqlite, `/share/${token}.md`)).status).toBe(200);

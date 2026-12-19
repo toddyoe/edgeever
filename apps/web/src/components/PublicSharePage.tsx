@@ -25,6 +25,7 @@ import {
   type TableRecord,
   getMemoDisplayTitle,
 } from "@edgeever/shared";
+import { publicShareMarkdown } from "@edgeever/shared/public-share-markdown";
 import { resolveSupportedLocale } from "@edgeever/shared/i18n/locales";
 import { applyEditorBodyFontPreference } from "@/lib/editor-body-font";
 import { useRecordPublicShareView } from "@/hooks/useRecordPublicShareView";
