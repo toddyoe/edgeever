@@ -170,6 +170,12 @@ export const MobileNotebookPicker = ({
   const [notebookSearch, setNotebookSearch] = useState("");
   const [shareNotebook, setShareNotebook] = useState<{ id: string; name: string } | null>(null);
   const [idCopyNotice, setIdCopyNotice] = useState<{ id: string; status: "copied" | "error" } | null>(null);
+  // Row menus live in the drawer, where opening one trigger does not dismiss the others, so the
+  // drawer keeps a single open row instead of letting stale menus stack up.
+  const [actionsNotebookId, setActionsNotebookId] = useState<string | null>(null);
+  useEffect(() => {
+    setActionsNotebookId(null);
+  }, [notebookSearch]);
   const notebookSharesQuery = useQuery({
     queryKey: ["notebook-shares", getConfiguredDesktopApiBaseUrl(), userId],
     queryFn: () => api.listNotebookShares(),
@@ -368,6 +374,8 @@ export const MobileNotebookPicker = ({
                     onToggleAllNotes={onToggleAllNotes}
                     onDeleteNotebook={onDeleteNotebook}
                     onCopyNotebookId={handleCopyNotebookId}
+                    actionsNotebookId={actionsNotebookId}
+                    onActionsNotebookIdChange={setActionsNotebookId}
                   />
                 ))}
               </>
@@ -430,6 +438,8 @@ const MobileNotebookPickerItem = ({
   onToggleAllNotes,
   onDeleteNotebook,
   onCopyNotebookId,
+  actionsNotebookId,
+  onActionsNotebookIdChange,
 }: {
   node: NotebookNode;
   depth: number;
@@ -449,6 +459,8 @@ const MobileNotebookPickerItem = ({
   onToggleAllNotes: (notebook: Notebook) => void;
   onDeleteNotebook: (notebook: Notebook) => void;
   onCopyNotebookId: (notebookId: string) => void;
+  actionsNotebookId: string | null;
+  onActionsNotebookIdChange: (notebookId: string | null) => void;
 }) => {
   const { t } = useTranslation();
   const actionsTriggerRef = useRef<HTMLButtonElement>(null);
@@ -474,6 +486,17 @@ const MobileNotebookPickerItem = ({
     onClose();
     action();
   };
+  useEffect(() => {
+    if (!actionsOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (actionsTriggerRef.current?.contains(target) || actionsContentRef.current?.contains(target)) return;
+      onActionsNotebookIdChange(null);
+    };
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    return () => document.removeEventListener("pointerdown", handlePointerDown, true);
+  }, [actionsOpen, onActionsNotebookIdChange]);
 
   return (
     <div>
@@ -524,11 +547,12 @@ const MobileNotebookPickerItem = ({
             />
           ) : null}
         </button>
-        <DropdownMenu>
+        <DropdownMenu open={actionsOpen} onOpenChange={(open) => onActionsNotebookIdChange(open ? node.id : null)}>
           <Tooltip>
             <TooltipTrigger asChild>
               <DropdownMenuTrigger asChild>
                 <button
+                  ref={actionsTriggerRef}
                   className="edgeever-coarse-target flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/70 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                   type="button"
                   aria-label={t("notebookTree.actionsAria", { name: node.name })}
@@ -540,6 +564,7 @@ const MobileNotebookPickerItem = ({
             <TooltipContent>{t("notebookTree.actions")}</TooltipContent>
           </Tooltip>
           <DropdownMenuContent
+            ref={actionsContentRef}
             align="end"
             collisionPadding={12}
             sideOffset={8}
@@ -568,6 +593,7 @@ const MobileNotebookPickerItem = ({
                     )}
                     disabled={item.disabled}
                     onSelect={() => {
+                      onActionsNotebookIdChange(null);
                       if (item.id === "copy-id" || item.id === "share") {
                         item.onSelect();
                         return;
@@ -608,6 +634,8 @@ const MobileNotebookPickerItem = ({
               onToggleAllNotes={onToggleAllNotes}
               onDeleteNotebook={onDeleteNotebook}
               onCopyNotebookId={onCopyNotebookId}
+              actionsNotebookId={actionsNotebookId}
+              onActionsNotebookIdChange={onActionsNotebookIdChange}
             />
           ))}
         </div>
