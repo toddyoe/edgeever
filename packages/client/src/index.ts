@@ -58,7 +58,8 @@ import type {
   InternalMemoShare,
   InternalNotebookShare,
   InternalSharePermission,
-  InternalShareBatchInput,
+  InternalShareGrantInput,
+  InternalShareRevokeInput,
   InternalShareBatchResponse,
   SharedWithMeSummary,
   InternalAssetShare,
@@ -66,7 +67,6 @@ import type {
   ShareManagementKind,
   ShareManagementMethod,
   ShareManagementRecord,
-  ShareManagementResponse,
   ShareManagementBatchCancelResponse,
   ShareManagementCancelItem,
   ShareManagementCounts,
@@ -620,7 +620,7 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
     revokeNotebookShare: (id: string) => request<{ ok: true }>(`/api/v1/notebooks/${encodeURIComponent(id)}/share`, { method: "DELETE" }),
 
     listInternalShareRecipients: (q?: string) =>
-      request<{ recipients: InternalShareRecipient[] }>(`/api/v1/share/recipients${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+      request<{ recipients: InternalShareRecipient[] }>(`/api/v1/internal-shares/recipients${q ? `?q=${encodeURIComponent(q)}` : ""}`),
     listMemoInternalShares: (memoId: string) =>
       request<{ shares: InternalMemoShare[] }>(`/api/v1/memos/${encodeURIComponent(memoId)}/internal-shares`),
     createMemoInternalShare: (memoId: string, input: { userId?: string; username?: string; permission?: InternalSharePermission; expiresAt?: string | null; trackViews?: boolean; showLocation?: boolean }) =>
@@ -646,25 +646,25 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
     getSharedWithMeSummary: () =>
       request<SharedWithMeSummary>("/api/v1/shared-with-me/summary"),
     listResourceInternalShares: (resourceId: string) =>
-      request<{ shares: InternalAssetShare[] }>(`/api/v1/assets/files/${encodeURIComponent(resourceId)}/grants`),
+      request<{ shares: InternalAssetShare[] }>(`/api/v1/assets/files/${encodeURIComponent(resourceId)}/internal-shares`),
     createResourceInternalShare: (resourceId: string, input: { userId?: string; username?: string; permission?: InternalSharePermission; expiresAt?: string | null; trackViews?: boolean; showLocation?: boolean }) =>
-      request<{ share: InternalAssetShare }>(`/api/v1/assets/files/${encodeURIComponent(resourceId)}/grants`, {
+      request<{ share: InternalAssetShare }>(`/api/v1/assets/files/${encodeURIComponent(resourceId)}/internal-shares`, {
         method: "POST",
         body: JSON.stringify(input),
       }),
     revokeResourceInternalShare: (resourceId: string, userId: string) =>
-      request<{ ok: true }>(`/api/v1/assets/files/${encodeURIComponent(resourceId)}/grants/${encodeURIComponent(userId)}`, {
+      request<{ ok: true }>(`/api/v1/assets/files/${encodeURIComponent(resourceId)}/internal-shares/${encodeURIComponent(userId)}`, {
         method: "DELETE",
       }),
     listFolderInternalShares: (folderId: string) =>
-      request<{ shares: InternalAssetShare[] }>(`/api/v1/assets/folders/${encodeURIComponent(folderId)}/grants`),
+      request<{ shares: InternalAssetShare[] }>(`/api/v1/assets/folders/${encodeURIComponent(folderId)}/internal-shares`),
     createFolderInternalShare: (folderId: string, input: { userId?: string; username?: string; permission?: InternalSharePermission; expiresAt?: string | null; trackViews?: boolean; showLocation?: boolean }) =>
-      request<{ share: InternalAssetShare }>(`/api/v1/assets/folders/${encodeURIComponent(folderId)}/grants`, {
+      request<{ share: InternalAssetShare }>(`/api/v1/assets/folders/${encodeURIComponent(folderId)}/internal-shares`, {
         method: "POST",
         body: JSON.stringify(input),
       }),
     revokeFolderInternalShare: (folderId: string, userId: string) =>
-      request<{ ok: true }>(`/api/v1/assets/folders/${encodeURIComponent(folderId)}/grants/${encodeURIComponent(userId)}`, {
+      request<{ ok: true }>(`/api/v1/assets/folders/${encodeURIComponent(folderId)}/internal-shares/${encodeURIComponent(userId)}`, {
         method: "DELETE",
       }),
     listSharedWithMeNotebooks: () =>
@@ -693,7 +693,7 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       if (options.sharedFrom) search.set("sharedFrom", options.sharedFrom);
       if (options.sharedTo) search.set("sharedTo", options.sharedTo);
       return request<{ assets: SharedWithMeAsset[]; nextCursor: string | null }>(
-        `/api/v1/assets/received${search.size ? `?${search}` : ""}`,
+        `/api/v1/shared-with-me/assets${search.size ? `?${search}` : ""}`,
         { signal: options.signal },
       );
     },
@@ -712,7 +712,7 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       if (options.limit) search.set("limit", String(options.limit));
       if (options.includeRecursiveCounts) search.set("includeRecursiveCounts", "1");
       return request<ResourceFolderItemsResponse>(
-        `/api/v1/assets/received/folders/${encodeURIComponent(folderId)}/items${search.size ? `?${search}` : ""}`,
+        `/api/v1/shared-with-me/assets/folders/${encodeURIComponent(folderId)}/items${search.size ? `?${search}` : ""}`,
         { signal: options.signal },
       );
     },
@@ -725,7 +725,7 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       if (options.query?.trim()) search.set("query", options.query.trim());
       if (options.limit) search.set("limit", String(options.limit));
       return request<AssetSearchHitsResponse>(
-        `/api/v1/assets/received/folders/${encodeURIComponent(folderId)}/search-hits${search.size ? `?${search}` : ""}`,
+        `/api/v1/shared-with-me/assets/folders/${encodeURIComponent(folderId)}/search${search.size ? `?${search}` : ""}`,
         { signal: options.signal },
       );
     },
@@ -736,23 +736,20 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
         method: "POST",
         body: JSON.stringify(input),
       }),
-    batchInternalShares: (input: InternalShareBatchInput) =>
-      request<InternalShareBatchResponse>("/api/v1/internal-shares/batch", {
+    grantInternalShares: (input: InternalShareGrantInput) =>
+      request<InternalShareBatchResponse>("/api/v1/shares/internal/grant", {
         method: "POST",
         body: JSON.stringify(input),
       }),
 
-    getShareManagement: (options: { q?: string; signal?: AbortSignal } = {}) => {
-      const search = new URLSearchParams();
-      if (options.q?.trim()) search.set("q", options.q.trim());
-      return request<ShareManagementResponse>(
-        `/api/v1/share-management${search.size ? `?${search}` : ""}`,
-        { signal: options.signal },
-      );
-    },
+    revokeInternalShares: (input: InternalShareRevokeInput) =>
+      request<InternalShareBatchResponse>("/api/v1/shares/internal/revoke", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
 
     getShareManagementCounts: () =>
-      request<ShareManagementCounts>("/api/v1/share-management/counts"),
+      request<ShareManagementCounts>("/api/v1/shares/counts"),
 
     getShareManagementSection: (
       direction: "outgoing" | "incoming",
@@ -771,7 +768,7 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       if (options.sortBy) search.set("sortBy", options.sortBy);
       if (options.sortDir) search.set("sortDir", options.sortDir);
       return request<ShareManagementSection>(
-        `/api/v1/share-management/${direction}/${kind}${search.size ? `?${search}` : ""}`,
+        `/api/v1/shares/${direction}/${kind}${search.size ? `?${search}` : ""}`,
         { signal: options.signal },
       );
     },
@@ -791,17 +788,17 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       kind: ShareManagementKind,
       contentId: string,
     ) => request<{ ok: true }>(
-      `/api/v1/share-management/outgoing/${kind}/${encodeURIComponent(contentId)}?method=${method}`,
+      `/api/v1/shares/outgoing/${kind}/${encodeURIComponent(contentId)}?method=${method}`,
       { method: "DELETE" },
     ),
     cancelShareManagementBatch: (items: ShareManagementCancelItem[]) =>
-      request<ShareManagementBatchCancelResponse>("/api/v1/share-management/outgoing/batch-cancel", {
+      request<ShareManagementBatchCancelResponse>("/api/v1/shares/outgoing/cancel", {
         method: "POST",
         body: JSON.stringify({ items }),
       }),
 
     transferShareManagement: (input: ShareManagementTransferInput) =>
-      request<ShareManagementTransferResponse>("/api/v1/share-management/transfers", {
+      request<ShareManagementTransferResponse>("/api/v1/shares/transfers", {
         method: "POST",
         body: JSON.stringify(input),
       }),
@@ -813,7 +810,7 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       resourceId: string,
       scope: ShareManagementRecordScope = {},
     ) => request<{ resource: ShareManagementResourceInfo }>(
-      `/api/v1/share-management/resources/${direction}/${kind}/${encodeURIComponent(contentId)}/${encodeURIComponent(resourceId)}${shareManagementScopeQuery(scope)}`,
+      `/api/v1/shares/${direction}/${kind}/${encodeURIComponent(contentId)}/resources/${encodeURIComponent(resourceId)}${shareManagementScopeQuery(scope)}`,
     ),
 
     readShareManagementAsset: (
@@ -823,18 +820,18 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       resourceId: string,
       options: ShareManagementRecordScope & { download?: boolean } = {},
     ) => resources.getResourceBlob(
-      `/api/v1/share-management/resource-bytes/${direction}/${kind}/${encodeURIComponent(contentId)}/${encodeURIComponent(resourceId)}${shareManagementScopeQuery(options, options.download ? { download: "1" } : {})}`,
+      `/api/v1/shares/${direction}/${kind}/${encodeURIComponent(contentId)}/resources/${encodeURIComponent(resourceId)}/content${shareManagementScopeQuery(options, options.download ? { download: "1" } : {})}`,
     ),
 
     updateInternalShareManagement: (kind: ShareManagementKind, contentId: string, input: InternalShareUpdateInput) =>
       request<{ share: ShareManagementRecord }>(
-        `/api/v1/share-management/outgoing/internal/${kind}/${encodeURIComponent(contentId)}`,
+        `/api/v1/shares/outgoing/${kind}/${encodeURIComponent(contentId)}?method=internal`,
         { method: "PATCH", body: JSON.stringify(input) },
       ),
 
     deleteIncomingShareRecord: (kind: ShareManagementKind, shareId: string) =>
       request<{ ok: true }>(
-        `/api/v1/share-management/incoming/${kind}/${encodeURIComponent(shareId)}`,
+        `/api/v1/shares/incoming/${kind}/${encodeURIComponent(shareId)}`,
         { method: "DELETE" },
       ),
 
@@ -844,7 +841,7 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       contentId: string,
       scope: ShareManagementRecordScope = {},
     ) => request<{ preview: SharedContentPreview }>(
-      `/api/v1/share-management/preview/${direction}/${kind}/${encodeURIComponent(contentId)}${shareManagementScopeQuery(scope)}`,
+      `/api/v1/shares/${direction}/${kind}/${encodeURIComponent(contentId)}${shareManagementScopeQuery(scope)}`,
     ),
 
     getPublicMemoShare: (token: string) =>
@@ -1818,7 +1815,7 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
       if (options.query?.trim()) search.set("query", options.query.trim());
       if (options.limit) search.set("limit", String(options.limit));
       return request<AssetSearchHitsResponse>(
-        `/api/v1/assets/folders/${encodeURIComponent(folderId)}/search-hits${search.size ? `?${search}` : ""}`,
+        `/api/v1/assets/folders/${encodeURIComponent(folderId)}/search${search.size ? `?${search}` : ""}`,
         { signal: options.signal },
       );
     },
