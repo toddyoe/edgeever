@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { CalendarDays, Clock } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
@@ -13,6 +13,12 @@ const parseDay = (value: string) => {
   const parsed = new Date(`${value}T00:00:00`);
   return Number.isFinite(parsed.getTime()) ? parsed : undefined;
 };
+const subscribeToCoarsePointer = (onChange: () => void) => {
+  const query = window.matchMedia("(pointer: coarse)");
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+};
+const getCoarsePointer = () => window.matchMedia("(pointer: coarse)").matches;
 
 export function DatePicker({ value, onChange, label, withTime, disabled, className, required, quietEmpty = false, renderValue, min, invalid }: {
   renderValue?: (value: string) => ReactNode;
@@ -20,6 +26,7 @@ export function DatePicker({ value, onChange, label, withTime, disabled, classNa
   disabled?: boolean; className?: string; required?: boolean; quietEmpty?: boolean; min?: string; invalid?: boolean;
 }) {
   const { t } = useTranslation();
+  const coarsePointer = useSyncExternalStore(subscribeToCoarsePointer, getCoarsePointer, () => false);
   const [open, setOpen] = useState(false);
   const parsed = new Date(withTime ? value : `${value}T00:00:00`);
   const selected = Number.isFinite(parsed.getTime()) && (withTime || dayKey(parsed) === value) ? parsed : undefined;
@@ -41,7 +48,7 @@ export function DatePicker({ value, onChange, label, withTime, disabled, classNa
   const display = selected && withTime ? `${dayKey(selected)} ${pad(selected.getHours())}:${pad(selected.getMinutes())}` : value;
   const selectableDate = selected && (!minimumDate || selected >= minimumDate) ? selected : undefined;
   const isQuietEmpty = quietEmpty && !value;
-  return <Popover open={open} onOpenChange={next => {
+  return <Popover modal={coarsePointer} open={open} onOpenChange={next => {
     if (next) {
       const initial = new Date(selected ?? new Date());
       if (minimumDate && initial < minimumDate) initial.setTime(minimumDate.getTime());
