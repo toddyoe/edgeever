@@ -171,7 +171,7 @@ export const extractPdfTextLocally = async (
 
 export const createWebCompanionAttachmentTools = (deps: {
   getResourceResponse: (path: string, init?: RequestInit) => Promise<Response>;
-  transcribeResource?: (memoId: string, resourceId: string, signal?: AbortSignal) => Promise<{
+  transcribeResource?: (memoId: string | null, resourceId: string, signal?: AbortSignal) => Promise<{
     text: string;
     resourceId: string;
     filename: string;
@@ -357,9 +357,24 @@ export const createWebCompanionAttachmentTools = (deps: {
       signal?: AbortSignal;
     }) => {
       try {
-        const runner = deps.transcribeResource ?? (async (memoId: string, resourceId: string, abortSignal?: AbortSignal) => {
-          const { transcribeNoteResource } = await import("./transcribe-note-resource");
-          return transcribeNoteResource(memoId, resourceId, abortSignal);
+        const runner = deps.transcribeResource ?? (async (memoId: string | null, resourceId: string, abortSignal?: AbortSignal) => {
+          const { transcribeMediaBlob, transcribeNoteResource } = await import("./transcribe-note-resource");
+          if (memoId) return transcribeNoteResource(memoId, resourceId, abortSignal);
+          const response = await deps.getResourceResponse(
+            `/api/v1/resources/${encodeURIComponent(resourceId)}/blob`,
+            { signal: abortSignal },
+          );
+          if (!response.ok) {
+            await response.body?.cancel().catch(() => undefined);
+            throw new Error(`Unable to fetch attachment (${response.status}).`);
+          }
+          const media = new File(
+            [await response.arrayBuffer()],
+            resource.filename || resourceId,
+            { type: resource.mimeType || "application/octet-stream" },
+          );
+          const result = await transcribeMediaBlob(media, abortSignal);
+          return { ...result, resourceId, filename: resource.filename || resourceId };
         });
         const result = await runner(resource.memoId, resource.id, signal);
         const trimmed = result.text.trim();

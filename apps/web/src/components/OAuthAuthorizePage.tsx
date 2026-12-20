@@ -7,7 +7,8 @@ import type { AuthUser, TokenNotebookAccess, TokenNotebookAccessLevel } from "@e
 import { ApiRequestError } from "@edgeever/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { AccessLevelPicker, NotebookGrantEditor } from "@/components/settings/McpConfigCard";
+import { NotebookGrantEditor } from "@/components/settings/McpConfigCard";
+import { AccessLevelPicker } from "@/components/settings/McpConfigControls";
 import {
   ALL_TOKEN_SCOPES,
   draftToNotebookAccess,

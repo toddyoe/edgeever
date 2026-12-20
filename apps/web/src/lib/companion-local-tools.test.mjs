@@ -159,4 +159,18 @@ describe("web companion local attachment tools", () => {
       reason: "speech_model_not_configured",
     });
   });
+
+  test("passes unbound attachments to the injected speech runner without a note", async () => {
+    const tools = createWebCompanionAttachmentTools({
+      getResourceResponse: async () => new Response(),
+      transcribeResource: async (memoId) => {
+        expect(memoId).toBeNull();
+        return { text: "Transcript", resourceId: "res_aud", filename: "voice.mp3" };
+      },
+    });
+    const result = await tools.transcribeResource({
+      resource: makeResource({ id: "res_aud", memoId: null, filename: "voice.mp3", mimeType: "audio/mpeg" }),
+    });
+    expect(result).toMatchObject({ available: true, transcript: "Transcript" });
+  });
 });

@@ -20,9 +20,10 @@ type MobileLocaleContextValue = {
 type TranslationPair = {
   source: string;
   target: string;
-  literalLength?: number;
   pattern?: RegExp;
   placeholders?: string[];
+  literalLength: number;
+  placeholderCount: number;
 };
 
 const mobileOnlyTranslations = new Map<string, string>([
@@ -1211,10 +1212,13 @@ const createTranslationPair = (source: string, target: string): TranslationPair 
     literalLength: literalText.length,
     pattern: isMatchableTemplate ? new RegExp(`^${patternSource}$`) : undefined,
     placeholders,
+    literalLength: source.replace(/\{\{\w+\}\}/g, "").length,
+    placeholderCount: placeholders.length,
   };
 };
-const compareTemplateSpecificity = (left: TranslationPair, right: TranslationPair) =>
-  (right.literalLength ?? right.source.length) - (left.literalLength ?? left.source.length)
+const compareTemplateTranslations = (left: TranslationPair, right: TranslationPair) =>
+  right.literalLength - left.literalLength
+  || left.placeholderCount - right.placeholderCount
   || right.source.length - left.source.length;
 const zhStrings = flattenStrings(zhCN);
 const zhTWStrings = flattenStrings(zhTW);
@@ -1285,31 +1289,31 @@ const mobilePolishTemplateTranslations: TranslationPair[] = Array.from(mobileOnl
 const zhTWTemplateTranslations = [
   ...mobileZhTWTemplateTranslations,
   ...zhTWTranslationPairs.filter((pair) => pair.pattern),
-].sort(compareTemplateSpecificity);
+].sort(compareTemplateTranslations);
 const englishTemplateTranslations = [
   ...mobileTemplateTranslations,
   ...enTranslationPairs.filter((pair) => pair.pattern),
-].sort(compareTemplateSpecificity);
+].sort(compareTemplateTranslations);
 const japaneseTemplateTranslations = [
   ...mobileJapaneseTemplateTranslations,
   ...jaTranslationPairs.filter((pair) => pair.pattern),
-].sort(compareTemplateSpecificity);
+].sort(compareTemplateTranslations);
 const polishTemplateTranslations = [
   ...mobilePolishTemplateTranslations,
   ...plTranslationPairs.filter((pair) => pair.pattern),
-].sort(compareTemplateSpecificity);
+].sort(compareTemplateTranslations);
 const russianTemplateTranslations = ruTranslationPairs
   .filter((pair) => pair.pattern)
-  .sort(compareTemplateSpecificity);
+  .sort(compareTemplateTranslations);
 const spanishTemplateTranslations = esTranslationPairs
   .filter((pair) => pair.pattern)
-  .sort(compareTemplateSpecificity);
+  .sort(compareTemplateTranslations);
 const germanTemplateTranslations = deTranslationPairs
   .filter((pair) => pair.pattern)
-  .sort(compareTemplateSpecificity);
+  .sort(compareTemplateTranslations);
 const frenchTemplateTranslations = frTranslationPairs
   .filter((pair) => pair.pattern)
-  .sort(compareTemplateSpecificity);
+  .sort(compareTemplateTranslations);
 
 type LocalizedCatalog<T> = { readonly [K in keyof T]: T[K] extends string ? string : LocalizedCatalog<T[K]> };
 export type MobileCatalog = LocalizedCatalog<typeof enUS>;

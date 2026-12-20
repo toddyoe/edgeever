@@ -37,7 +37,6 @@ import {
   draftToResourceAccess,
   draftToNotebookAccess,
   emptyResourceGrantDraft,
-  getMcpRemoteServerUrl,
   getStoredTokenAccessLevel,
   getTokenScopesForAccessLevel,
   notebookAccessToDraft,
@@ -48,65 +47,7 @@ import {
   type ResourceGrantDraft,
   type TokenAccessLevel,
 } from "./settings-utils";
-
-interface AccessLevelPickerProps {
-  value: TokenAccessLevel;
-  onChange: (accessLevel: TokenAccessLevel) => void;
-}
-
-export const AccessLevelPicker = ({ value, onChange, name = "token-access-level" }: AccessLevelPickerProps & { name?: string }) => {
-  const { t } = useTranslation();
-  const options: TokenAccessLevel[] = ["full", "read-only", "custom"];
-
-  return (
-    <TooltipProvider>
-      <div
-        role="radiogroup"
-        aria-label={t("mcp.accessLevelTitle")}
-        className="inline-flex h-9 shrink-0 items-center rounded-md bg-slate-200/70 p-0.5"
-      >
-        {options.map((option) => {
-          const checked = value === option;
-          const inputId = `${name}-${option}`;
-
-          return (
-            <Tooltip key={option}>
-              <TooltipTrigger asChild>
-                <label
-                  htmlFor={inputId}
-                  className={cn(
-                    "flex h-8 cursor-pointer select-none items-center gap-1.5 rounded-[5px] px-2.5 text-xs font-normal transition-all focus-within:ring-2 focus-within:ring-slate-900/15",
-                    checked
-                      ? "bg-card text-slate-950 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
-                  )}
-                >
-                  <input
-                    id={inputId}
-                    className="sr-only"
-                    type="radio"
-                    name={name}
-                    value={option}
-                    checked={checked}
-                    onChange={() => onChange(option)}
-                  />
-                  <span
-                    aria-hidden="true"
-                    className={cn("h-1.5 w-1.5 rounded-full", checked ? "bg-slate-950" : "bg-slate-400")}
-                  />
-                  {t(`mcp.accessLevels.${option}.label`)}
-                </label>
-              </TooltipTrigger>
-              <TooltipContent side="bottom" className="max-w-72 leading-4 text-xs">
-                {t(`mcp.accessLevels.${option}.description`)}
-              </TooltipContent>
-            </Tooltip>
-          );
-        })}
-      </div>
-    </TooltipProvider>
-  );
-};
+import { AccessLevelPicker, McpExampleDialog } from "./McpConfigControls";
 
 interface NotebookGrantEditorProps {
   notebooks: Notebook[];
