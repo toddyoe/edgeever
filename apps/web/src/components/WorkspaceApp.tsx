@@ -359,9 +359,7 @@ export const WorkspaceApp = ({
     t,
   });
 
-  const refreshWorkspaceAfterChange = useCallback(async () => {
-    await runtime.refreshWorkspaceFromServer("manual");
-  }, [runtime.refreshWorkspaceFromServer]);
+  const refreshWorkspaceAfterChange = useCallback(async () => { await runtime.refreshWorkspaceFromServer("manual"); }, [runtime.refreshWorkspaceFromServer]);
 
   const visibleActivePane: Pane = route.mobileEditorReturnMemoId ? "memos" : activePane;
   const memoSelectionModeActive = selection.memoSelectionMode || selection.selectedMemoIds.size > 0;
@@ -435,9 +433,7 @@ export const WorkspaceApp = ({
     setSelectedTableView,
   });
 
-  useEffect(() => {
-    if (rightView !== "editor") setRecoveryNoticeDismissed(true);
-  }, [rightView]);
+  useEffect(() => { if (rightView !== "editor") setRecoveryNoticeDismissed(true); }, [rightView]);
 
   const pullToRefresh = useWorkspacePullToRefresh({
     mobilePullToRefreshActive,

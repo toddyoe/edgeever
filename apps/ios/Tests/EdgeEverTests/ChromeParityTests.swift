@@ -230,7 +230,7 @@ final class ChromeParityTests: XCTestCase {
     func testWorkspacePresentsEditFromRootCover() throws {
         let src = try readShippedSource("Features/Workspace/WorkspaceView.swift")
         XCTAssertTrue(src.contains("editingMemo"), "workspace holds editing route")
-        XCTAssertTrue(src.contains("fullScreenCover(item: $editingMemo)"), "edit presented at workspace root")
+        XCTAssertTrue(src.contains("fullScreenCover(item: $editingMemo"), "edit presented at workspace root")
         // Multi-line call site: MemoEditView(\n mode: .edit(memoId: route.id)
         XCTAssertTrue(
             src.contains(".edit(memoId:") || src.contains("MemoEditView(mode: .edit(memoId:"),
@@ -259,10 +259,10 @@ final class ChromeParityTests: XCTestCase {
         XCTAssertTrue(src.contains("ZStack(alignment: .bottom)"), "overlay bottom chrome")
         XCTAssertTrue(src.contains("ignoresSafeArea(.container, edges: .bottom)"), "shell owns home indicator")
         XCTAssertTrue(src.contains("accessibilityIdentifier(\"bottomNav\")"), "a11y id for bottom nav")
-        // Home-indicator is an explicit themed card slab under the 52pt band — one continuous surface.
+        // Home-indicator shares the adaptive card surface under the 52pt band — one continuous surface.
         XCTAssertTrue(
-            (src.contains("AppTheme.card") || src.contains("Color.white")) && src.contains("bottomInset"),
-            "home-indicator slab must be continuous with nav band"
+            src.contains("AppTheme.card") && src.contains("bottomInset"),
+            "home-indicator slab must share the nav band surface"
         )
         // Create sits in the HStack *below* the top separator (no mid-line overlap).
         XCTAssertTrue(src.contains("bottomCreateButton"), "create a11y id")
