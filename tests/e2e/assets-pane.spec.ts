@@ -197,6 +197,48 @@ test("deletes a standalone attachment from the manager and accepts an idempotent
   }
 });
 
+test("copies text selected in a plain-text attachment preview", async ({ page, request }) => {
+  const rootFolder = (await getResourceFolders(request))[0];
+  expect(rootFolder).toBeTruthy();
+
+  const suffix = Date.now();
+  const filename = `copy-preview-${suffix}.txt`;
+  const content = `copy this preview text ${suffix}`;
+  let resourceId: string | null = null;
+
+  try {
+    const createResponse = await request.post(`/api/v1/assets/folders/${encodeURIComponent(rootFolder!.id)}/text`, {
+      data: { folderId: rootFolder!.id, filename, content },
+    });
+    expect(createResponse.status(), await createResponse.text()).toBe(201);
+    resourceId = (await createResponse.json() as { resource: { id: string } }).resource.id;
+
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto("/");
+    await page.getByRole("button", { name: "附件", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "附件管理", exact: true })).toBeVisible();
+
+    const card = page.locator("article").filter({ hasText: filename });
+    await card.getByRole("button", { name: "下载/打开", exact: true }).first().click();
+    const editor = page.getByRole("dialog", { name: filename, exact: true });
+    await expect(editor).toBeVisible();
+
+    const line = editor.locator(".cm-line").filter({ hasText: content });
+    await expect(line).toBeVisible();
+    const box = await line.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.move(box!.x + 3, box!.y + box!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box!.x + box!.width - 2, box!.y + box!.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await page.keyboard.press("ControlOrMeta+C");
+
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(content);
+  } finally {
+    if (resourceId) await request.delete(`/api/v1/resources/${resourceId}`);
+  }
+});
+
 test("selects from the grid checkbox and opens batch sharing", async ({ page, request }) => {
   const rootFolder = (await getResourceFolders(request))[0];
   expect(rootFolder).toBeTruthy();

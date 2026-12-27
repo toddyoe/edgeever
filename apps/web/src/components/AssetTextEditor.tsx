@@ -531,7 +531,7 @@ export const AssetTextEditor = ({
         </div>
       </header>
 
-      <div ref={previewAreaRef} className="relative min-h-0 flex-1 overflow-hidden bg-card" aria-busy={loading}>
+      <div ref={previewAreaRef} className="relative min-h-0 flex-1 overflow-hidden bg-card select-text" aria-busy={loading}>
         <div ref={containerRef} className={cn("asset-text-editor h-full w-full", mode === "read" && "hidden")} />
         {mode === "read" && !loading && !loadError ? (
           <Suspense fallback={(
