@@ -478,6 +478,8 @@ describe("Cloudflare deployment entrypoints", () => {
     expect(workflow).not.toContain("git reset --hard");
     expect(workflow).toContain("scripts/prepare-upstream-sync.mjs");
     expect(workflow).toContain("':(exclude).github/workflows/**'");
+    expect(workflow).toContain("':(exclude)scripts/rebase-upstream-sync.mjs'");
+    expect(workflow).toContain("':(exclude)scripts/rebase-upstream-sync.test.mjs'");
     expect(workflow).toContain("planner_path");
     expect(workflow).toContain('if [ "${align_mode}" = "reset" ]');
     expect(workflow).toContain("Refusing to publish an update that changes the downstream updater");
@@ -503,11 +505,60 @@ describe("Cloudflare deployment entrypoints", () => {
     expect(workflow).toContain("Prefer this workflow over GitHub **Sync fork**");
   });
 
+  test("customized forks rebase scheduled upstream updates", () => {
+    const workflow = readRepositoryFile(".github/workflows/rebase-edgeever-upstream.yml");
+    const script = readRepositoryFile("scripts/rebase-upstream-sync.mjs");
+
+    expect(workflow).toContain("uses: actions/checkout@v7");
+    expect(workflow).toContain("uses: oven-sh/setup-bun@v2");
+    expect(workflow).not.toContain("uses: actions/checkout@v5");
+
+    expect(workflow).toContain("github.repository != 'tianma-if/edgeever'");
+    expect(workflow).toContain('cron: "45 3 * * *"');
+    expect(workflow).toContain("workflow_dispatch:");
+    expect(workflow).toContain("UPSTREAM_REPOSITORY: tianma-if/edgeever");
+    expect(workflow).toContain("scripts/rebase-upstream-sync.mjs");
+    expect(workflow).toContain("Prepare upstream rebase");
+    expect(workflow).toContain("UPSTREAM_COMMIT_COUNT");
+    expect(workflow).toContain("Local commit wins on conflict");
+    expect(workflow).not.toContain("Skipped wzdnzd commits");
+    expect(workflow).toContain("UPSTREAM_REBASE_TOKEN");
+    expect(workflow).toContain("Recheck upstream and Fork main");
+    expect(workflow).toContain("EXPECTED_REMOTE_MAIN_HEAD");
+    expect(workflow).toContain("git ls-remote upstream refs/heads/main");
+    expect(workflow).toContain("git ls-remote origin refs/heads/main");
+    expect(workflow).toContain(
+      '--force-with-lease="refs/heads/main:${EXPECTED_REMOTE_MAIN_HEAD}"',
+    );
+    expect(workflow).toContain("Published remote main");
+    expect(workflow).not.toContain("git push --force origin");
+    expect(workflow).not.toContain("git reset --hard");
+    expect(workflow).toContain("bun run lint");
+    expect(workflow).toContain("bun run typecheck");
+    expect(workflow).toContain("bun run typecheck:mobile");
+    expect(workflow).toContain("bun run build:web");
+    expect(workflow).toContain("bun run test");
+    expect(workflow).toContain("Verification modified tracked files");
+    expect(workflow).toContain("git diff --cached --quiet");
+    expect(workflow).toContain("GITHUB_STEP_SUMMARY");
+    expect(script).toContain('"--strategy-option=theirs"');
+    expect(script).toContain("upstream_already_integrated");
+    expect(script).toContain("RESERVED_MIGRATION_MIN = 9901");
+    expect(script).toContain("assertMigrationCompatibility");
+    expect(script).toContain("is not an ancestor");
+    expect(script).not.toContain("wzdnzd");
+    expect(script).not.toContain("shouldSkipUpstreamCommit");
+  });
+
   test("forks skip every workflow job except upstream updates", () => {
     const workflowsDirectory = resolve(repositoryRoot, ".github/workflows");
     const workflowFiles = readdirSync(workflowsDirectory)
       .filter((file) => /\.ya?ml$/.test(file))
-      .filter((file) => file !== "sync-edgeever-upstream.yml");
+      .filter(
+        (file) =>
+          file !== "rebase-edgeever-upstream.yml" &&
+          file !== "sync-edgeever-upstream.yml",
+      );
 
     for (const file of workflowFiles) {
       const workflow = readRepositoryFile(`.github/workflows/${file}`);
@@ -628,6 +679,16 @@ describe("Cloudflare deployment entrypoints", () => {
         "scripts/upstream-sync-plan.mjs",
         "// downstream planner\n",
       );
+      writeFixtureFile(
+        workingDirectory,
+        "scripts/rebase-upstream-sync.mjs",
+        "// downstream rebase helper\n",
+      );
+      writeFixtureFile(
+        workingDirectory,
+        "scripts/rebase-upstream-sync.test.mjs",
+        "// downstream rebase test\n",
+      );
       runFixtureGit(workingDirectory, "add", ".");
       runFixtureGit(workingDirectory, "commit", "-m", "base");
 
@@ -689,6 +750,14 @@ describe("Cloudflare deployment entrypoints", () => {
         workingDirectory,
         "scripts/upstream-sync-plan.mjs",
       ), "utf8")).toBe("// downstream planner\n");
+      expect(readFileSync(resolve(
+        workingDirectory,
+        "scripts/rebase-upstream-sync.mjs",
+      ), "utf8")).toBe("// downstream rebase helper\n");
+      expect(readFileSync(resolve(
+        workingDirectory,
+        "scripts/rebase-upstream-sync.test.mjs",
+      ), "utf8")).toBe("// downstream rebase test\n");
       expect(readdirSync(resolve(workingDirectory, ".github/workflows"))).toEqual([
         "sync-edgeever-upstream.yml",
       ]);
@@ -700,6 +769,8 @@ describe("Cloudflare deployment entrypoints", () => {
         "--",
         ".github/workflows",
         "scripts/prepare-upstream-sync.mjs",
+        "scripts/rebase-upstream-sync.mjs",
+        "scripts/rebase-upstream-sync.test.mjs",
         "scripts/upstream-sync-plan.mjs",
       )).toBe(0);
 
@@ -718,6 +789,8 @@ describe("Cloudflare deployment entrypoints", () => {
         ".",
         ":(exclude).github/workflows/**",
         ":(exclude)scripts/prepare-upstream-sync.mjs",
+        ":(exclude)scripts/rebase-upstream-sync.mjs",
+        ":(exclude)scripts/rebase-upstream-sync.test.mjs",
         ":(exclude)scripts/upstream-sync-plan.mjs",
       )).toBe(0);
       expect(fixtureGitStatus(
@@ -729,6 +802,8 @@ describe("Cloudflare deployment entrypoints", () => {
         "--",
         ".github/workflows",
         "scripts/prepare-upstream-sync.mjs",
+        "scripts/rebase-upstream-sync.mjs",
+        "scripts/rebase-upstream-sync.test.mjs",
         "scripts/upstream-sync-plan.mjs",
       )).toBe(0);
     } finally {

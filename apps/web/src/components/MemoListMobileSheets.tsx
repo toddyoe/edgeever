@@ -91,9 +91,11 @@ export const MobileMemoActionsSheet = ({
             <DrawerTitle className="truncate">{submenu?.submenu?.title ?? t("memoCard.moreActions")}</DrawerTitle>
             <DrawerDescription className="truncate">{title}</DrawerDescription>
           </DrawerHeader>
-          <Button size="icon" variant="ghost" title={t("common.close")} aria-label={t("common.close")} onClick={onClose}>
-            <X className="h-4 w-4" />
-          </Button>
+          <ButtonTooltip title={t("common.close")}>
+            <Button size="icon" variant="ghost" aria-label={t("common.close")} onClick={onClose}>
+              <X className="h-4 w-4" />
+            </Button>
+          </ButtonTooltip>
         </header>
         <div className="max-h-[calc(100dvh_-_10.25rem_-_env(safe-area-inset-bottom))] overflow-y-auto p-2">
           {submenu?.submenu ? (

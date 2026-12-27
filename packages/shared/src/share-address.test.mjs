@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  isLegacyMemoShareSlug,
   isResolvableMemoShareSegment,
-  isValidMemoSharePathSegment,
   publicNoteRawSharePath,
   publicNoteSharePath,
 } from "./share-address.ts";
@@ -13,15 +13,16 @@ describe("public note share addresses", () => {
     expect(publicNoteRawSharePath("my-note")).toBe("/share/note/my-note/raw");
   });
 
-  test("matches the shared slug rules for custom addresses", () => {
-    expect(isValidMemoSharePathSegment("my-note")).toBe(true);
-    expect(isValidMemoSharePathSegment("My-Note")).toBe(false);
-    expect(isValidMemoSharePathSegment("my--note")).toBe(false);
-    expect(isValidMemoSharePathSegment("notebook")).toBe(false);
+  test("keeps the local legacy slug rules", () => {
+    expect(isLegacyMemoShareSlug("my-note")).toBe(true);
+    expect(isLegacyMemoShareSlug("My-Note")).toBe(false);
+    expect(isLegacyMemoShareSlug("my--note")).toBe(false);
+    expect(isLegacyMemoShareSlug("notebook")).toBe(false);
   });
 
-  test("keeps lowercase legacy segments readable while preserving canonical note paths", () => {
-    expect(isResolvableMemoShareSegment("My-Note")).toBe(true);
+  test("recognizes resolvable local note segments", () => {
+    expect(isResolvableMemoShareSegment("my-note")).toBe(true);
+    expect(isResolvableMemoShareSegment("my--note")).toBe(false);
     expect(isResolvableMemoShareSegment("notebook")).toBe(false);
   });
 });

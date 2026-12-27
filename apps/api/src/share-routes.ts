@@ -1,5 +1,6 @@
 import { hydrateSharedMemo } from "./table-memo-storage";
 import { accountNoteProseFromRow, collectMemoLinkIds, generateShareAddress, isValidMemoShareSlug, MemoShareCreateSchema, MemoShareUpdateSchema, NoteBodyFontUpdateSchema, NoteProseUpdateSchema, parsePublishedNoteBodyFont, publicNoteProseFromAccount, PublicShareUnlockSchema, resolveMemoContentDoc, sanitizeNoteProseCss, type AccountNoteProse, type ManagedMemoShare, type MemoShare, type NoteProseAccountRow, type PublicMemoShare, type TiptapDoc } from "@edgeever/shared";
+import { publicNoteSharePath } from "@edgeever/shared/share-address";
 import { zValidator } from "@hono/zod-validator";
 import type { Hono } from "hono";
 import type { AppContext, AppEnv, Bindings } from "./api-context";

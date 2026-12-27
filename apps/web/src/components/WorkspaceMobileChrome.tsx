@@ -214,17 +214,6 @@ export const MobileNotebookPicker = ({
     setIdCopyNotice({ id, status: copied ? "copied" : "error" });
   };
 
-  useEffect(() => {
-    const openNotebookId = openNotebookActionsIdRef.current;
-    if (!openNotebookId) return;
-    openNotebookActionsIdRef.current = null;
-    setActionsNotebookId(null);
-  }, [notebookSearch]);
-
-  const handleActionsNotebookIdChange = (notebookId: string | null) => {
-    openNotebookActionsIdRef.current = notebookId;
-    setActionsNotebookId(notebookId);
-  };
 
   useEffect(() => {
     if (selectedAncestorIds.length === 0) {

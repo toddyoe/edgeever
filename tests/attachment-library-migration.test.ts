@@ -6,7 +6,7 @@ import { globSync } from "node:fs";
 const migrations = globSync("migrations/*.sql")
   .map((path) => path.replaceAll("\\", "/"))
   .sort();
-const attachmentLibraryMigration = "migrations/0124_attachment_library.sql";
+const attachmentLibraryMigration = "migrations/9901_attachment_library.sql";
 
 const apply = (database: Database, path: string) => {
   database.exec(readFileSync(path, "utf8"));

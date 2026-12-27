@@ -40,6 +40,52 @@
 - **合并后同步本地**：合并 PR 后，本地若在 `main` 且工作区干净，须 `git fetch` 并快进到 `origin/main`。工作区不干净或不能快进时停止并说明，禁止 reset、rebase 或覆盖改动。代码同步与数据库迁移分开处理。
   - **含迁移的本地 DEV 同步**：`git fetch` 后、快进前，用 `git diff --name-only --diff-filter=A HEAD..origin/main -- migrations/` 检查是否有新增 SQL 迁移。如果有且本仓库的本地 DEV 正在运行，先停止 Web 和 API，再快进本地 `main`。同步后使用 `bun run dev` 重启，由启动流程先应用本地 D1 迁移。确认 `/api/health` 报告预期迁移版本，并通过 Web 端口验证 `/api/v1/auth/session` 正常。启动或迁移失败时，明确报告本地 DEV 尚未恢复。
 
+## 同步上游代码
+
+- **工作流边界**：
+  - 保留下游定制改动的 Fork 使用 `.github/workflows/rebase-edgeever-upstream.yml`，以 rebase 同步 `tianma-if/edgeever` 的 `upstream/main`；只读部署 Fork 继续使用 `sync-edgeever-upstream.yml`。
+  - 两种工作流都会更新或改写 `main`，同一个 Fork 不得同时启用。所有更新 `main` 的自动化任务必须共用同一 GitHub Actions `concurrency` 组，禁止手动、定时或其他同步并发修改 `main`。
+
+- **完整同步上游**：
+  - 同步时必须完整获取上游 `main` 历史（GitHub Actions 检出代码使用 `fetch-depth: 0`），以本次最新的 `upstream/main` SHA 为基准，完整应用其包含的全部上游提交；不得按作者、邮箱、标题、时间、来源或其他条件过滤、跳过或选择性应用。
+  - 保留 Git 默认的重复补丁检测，不添加过滤规则，不使用 `--reapply-cherry-picks`；本地提交因等价补丁已在上游而自动跳过，或因重放为空而按默认策略处理时，应保留并检查 Git 提示。
+  - rebase 后必须验证同步基准是新的 `HEAD` 祖先。
+
+- **冲突与人工处理**：
+  - 使用 `git rebase --strategy-option=theirs`。在 rebase 中 `theirs` 是正在重放的本地提交，因此内容冲突优先保留本地实现，非冲突的上游改动正常合入；该策略只影响冲突块，不代表整个文件或功能模块都采用本地版本。
+  - 自动解决冲突后必须审查业务逻辑、权限、安全、数据结构和接口行为，确保上游非冲突改动与本地实现能正确共存；人工处理后必须重新执行完整验证。
+  - 存在无法安全线性重放的本地 merge commit 或其他非线性历史时必须停止并人工处理；无法自动处理的冲突不得用 `git rebase --skip`、整树覆盖、`git reset --hard` 或 `git push --force` 绕过。
+
+- **迁移兼容性**：
+  - 上游新增迁移时，须检查其与已部署本地迁移的兼容性；不得重排上游迁移，也不得重排、删除或修改已部署执行的上游或本地迁移。Cloudflare D1 按迁移名称记录执行状态，修改已执行迁移的文件名或内容可能被识别为新的待执行迁移。
+  - 本地迁移预留 `9901_`–`9999_` 高编号区间，新增时从低到高顺序占用。高编号只降低碰撞风险，不改变生产库的执行顺序。
+  - 上游迁入该区间、与本地迁移同号，或预留编号耗尽后仍需新增本地迁移时，必须停止自动同步并人工评估；不得自动重编号或重命名。
+  - 如确需修复已部署迁移，必须单独评估并人工处理 D1 迁移记录和数据库实际状态，不得随同步自动修改。
+
+- **验证门禁**：
+  - 所有检查必须针对同一个 rebase 后的提交 SHA，在 Ubuntu 上使用项目指定的 Bun 版本和锁文件执行；全部通过后才能更新远端 `main`：
+    1. `bun install --frozen-lockfile`
+    2. `bun run lint`
+    3. `bun run typecheck`
+    4. `bun run typecheck:mobile`
+    5. `bun run build:web`
+    6. `bun run test`
+  - 验证结束时受版本控制文件必须保持与 `HEAD` 一致；生成流程改写文件时，须先提交或人工处理并重新验证。任何失败、中断或环境异常都必须终止同步，保持远端 `main` 不变；不得删测试、降标准、跳步骤或修改无关配置。
+
+- **推送与恢复**：
+  - 同步开始记录 Fork 远端 `main` 原始 SHA 和上游 `main` SHA；rebase 与验证后再记录候选 SHA，并复核上游和 Fork 远端 `main` 未变化。若任一已前进，须停止并基于最新状态重跑，不能推送过期结果。
+  - 通过全部检查并确认远端状态一致后，必须使用显式旧 SHA 的 lease 推送：
+    `git push --force-with-lease=refs/heads/main:<同步前远端main SHA> origin HEAD:refs/heads/main`
+    不得使用未指定预期 SHA 的 `--force-with-lease` 或 `--force`；推送失败时保持远端不变，不得覆盖新提交或无限重试。
+  - 每次同步必须记录同步前 Fork `main`、上游 `main`、候选提交、推送后远端 `main`、验证结果与失败摘要，并通过 GitHub Actions 日志或工作流摘要保留。推送后必须再次读取远端 `main` 并确认等于候选 SHA。
+  - 回滚必须人工确认当前远端 SHA，仅当它仍指向本次同步推送的候选 SHA 时，才可用显式 lease 恢复到同步前记录的旧 SHA；禁止无条件强推或覆盖同步后产生的新提交。
+
+- **Token 与分支保护**：
+  - Fork 的分支保护和 Rulesets 必须允许专用自动化身份强制推送；应保留其他保护规则，只授予必要绕过权限，不得全面关闭。
+  - 普通推送可使用 `contents: write` 的 `GITHUB_TOKEN`；涉及 `.github/workflows/**` 时，必须使用对目标 Fork 仅具所需 `Contents: write` 和 `Workflows: write` 权限的 Fine-grained PAT（如 `UPSTREAM_REBASE_TOKEN`）或等效 GitHub App Token，遵循最小权限，不得授予无关组织或其他仓库权限。
+  - 上游工作流属于可执行代码：不得让上游可修改且无法信任的工作流接触高权限长期 Token；必要时暂停自动同步、人工审核工作流变更，或在独立受信任环境中执行同步与推送。
+  - 使用 PAT 或 GitHub App Token 推送时，须避免触发同步任务自身并形成循环。
+
 ## 巡检共用约定
 
 - 每轮读取本文件和 [Issue 巡检细则](docs/agent-issue-patrol.zh-CN.md)、[PR 巡检细则](docs/agent-pr-review.zh-CN.md) 或 [每日重构细则](docs/agent-refactor-patrol.zh-CN.md)；规则文件缺失或无法读取时仅报告，不凭记忆写入。定时巡检按对应细则的默认授权边界执行（调用方声明更窄范围时从严），禁止修改主工作区、关闭 Issue/PR、发布版本、执行部署、操作生产数据或安装/启动桌面新版。巡检对话用中文简短汇报，GitHub 沟通语言按 [GitHub 协作](#github-协作) 执行。

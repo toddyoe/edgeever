@@ -569,10 +569,10 @@ The attachment library and share management use the following incrementing migra
 
 | Migration | Purpose |
 | --- | --- |
-| `0124_attachment_library.sql` | Create `resource_folders`, one root per workspace, cross-table namespace protection, rebuild `resources` and backfill `workspace_id` / `folder_id` / `name_key` / `asset_category` / `public_code`, create `memo_resource_references`, `asset_shares`, and the initial `internal_asset_shares`, add `folder_id` to resource uploads and pending resources, and add attachment folder authorization fields to `api_tokens`. |
-| `0125_share_management.sql` | Add expiry and view tracking to `notebook_shares`; rebuild `internal_memo_shares`, `internal_notebook_shares`, and `internal_asset_shares`; extend permission to `read | download`; add expiry, view count, and last-viewed time while preserving existing IDs, foreign keys, and unique constraints. |
-| `0126_share_management_queries.sql` | Add indexes for share records, received records, creator filtering, and time ordering. |
-| `0127_share_privacy_and_tracking.sql` | Add `track_views` to public shares and `track_views` and `show_location` to internal shares, defaulting view tracking off and location display on. |
+| `9901_attachment_library.sql` | Create `resource_folders`, one root per workspace, cross-table namespace protection, rebuild `resources` and backfill `workspace_id` / `folder_id` / `name_key` / `asset_category` / `public_code`, create `memo_resource_references`, `asset_shares`, and the initial `internal_asset_shares`, add `folder_id` to resource uploads and pending resources, and add attachment folder authorization fields to `api_tokens`. |
+| `9902_share_management.sql` | Add expiry and view tracking to `notebook_shares`; rebuild `internal_memo_shares`, `internal_notebook_shares`, and `internal_asset_shares`; extend permission to `read | download`; add expiry, view count, and last-viewed time while preserving existing IDs, foreign keys, and unique constraints. |
+| `9903_share_management_queries.sql` | Add indexes for share records, received records, creator filtering, and time ordering. |
+| `9904_share_privacy_and_tracking.sql` | Add `track_views` to public shares and `track_views` and `show_location` to internal shares, defaulting view tracking off and location display on. |
 
 Attachment library migration steps:
 

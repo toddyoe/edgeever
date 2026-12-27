@@ -97,6 +97,8 @@ jobs:
           content_diff="$(git diff --name-only "${target_commit}" HEAD -- . \
             ':(exclude).github/workflows/**' \
             ':(exclude)scripts/prepare-upstream-sync.mjs' \
+            ':(exclude)scripts/rebase-upstream-sync.mjs' \
+            ':(exclude)scripts/rebase-upstream-sync.test.mjs' \
             ':(exclude)scripts/upstream-sync-plan.mjs' || true)"
           content_matches_target=false
           if [ -z "${content_diff}" ]; then
@@ -287,6 +289,8 @@ jobs:
           if ! git diff --quiet HEAD^ HEAD -- \
             .github/workflows \
             scripts/prepare-upstream-sync.mjs \
+            scripts/rebase-upstream-sync.mjs \
+            scripts/rebase-upstream-sync.test.mjs \
             scripts/upstream-sync-plan.mjs; then
             echo "Refusing to publish an update that changes the downstream updater layer." >&2
             exit 1
@@ -296,6 +300,8 @@ jobs:
              ! git diff --quiet "${TARGET_COMMIT}" HEAD -- . \
                ':(exclude).github/workflows/**' \
                ':(exclude)scripts/prepare-upstream-sync.mjs' \
+               ':(exclude)scripts/rebase-upstream-sync.mjs' \
+               ':(exclude)scripts/rebase-upstream-sync.test.mjs' \
                ':(exclude)scripts/upstream-sync-plan.mjs'; then
             echo "Prepared product tree does not match ${TARGET_REF}." >&2
             exit 1

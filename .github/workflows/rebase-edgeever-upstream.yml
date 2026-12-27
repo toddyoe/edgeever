@@ -1,0 +1,256 @@
+name: Rebase EdgeEver upstream
+
+# For customized Forks: rebase local main onto upstream/main without filtering
+# upstream commits. Content conflicts keep the local commit being replayed.
+# Do not enable this workflow together with the deployment-oriented
+# sync-edgeever-upstream.yml on the same Fork.
+on:
+  schedule:
+    - cron: "45 3 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Rebase and verify without pushing main
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: edgeever-upstream-update
+  cancel-in-progress: false
+
+jobs:
+  rebase:
+    if: github.repository != 'tianma-if/edgeever'
+    name: Rebase main onto upstream
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ secrets.UPSTREAM_REBASE_TOKEN || secrets.GITHUB_TOKEN }}
+      UPSTREAM_REPOSITORY: tianma-if/edgeever
+      DRY_RUN: ${{ inputs.dry_run || false }}
+
+    steps:
+      - name: Checkout Fork main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.UPSTREAM_REBASE_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Require a GitHub Fork
+        shell: bash
+        run: |
+          set -euo pipefail
+          is_fork="$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.fork')"
+          if [ "${is_fork}" != "true" ]; then
+            echo "This repository is not a GitHub Fork of ${UPSTREAM_REPOSITORY}." >&2
+            exit 1
+          fi
+
+      - name: Fetch upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          upstream_url="https://github.com/${UPSTREAM_REPOSITORY}.git"
+          if git remote get-url upstream >/dev/null 2>&1; then
+            git remote set-url upstream "${upstream_url}"
+          else
+            git remote add upstream "${upstream_url}"
+          fi
+          git fetch upstream main --tags
+
+      - name: Record main before sync
+        id: before_sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          local_main_head="$(git rev-parse HEAD)"
+          remote_main_head="$(
+            git ls-remote origin refs/heads/main | awk 'NR == 1 { print $1 }'
+          )"
+          if [ -z "${remote_main_head}" ] || [ "${remote_main_head}" != "${local_main_head}" ]; then
+            echo "Checked-out main (${local_main_head}) does not match origin/main (${remote_main_head:-missing})." >&2
+            exit 1
+          fi
+          {
+            echo "main_head=${local_main_head}"
+            echo "remote_main_head=${remote_main_head}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Prepare upstream rebase
+        id: sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "edgeever-upstream-rebaser[bot]"
+          git config user.email "edgeever-upstream-rebaser[bot]@users.noreply.github.com"
+          node scripts/rebase-upstream-sync.mjs prepare
+
+      - name: Set up Bun
+        if: steps.sync.outputs.update_required == 'true'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        if: steps.sync.outputs.update_required == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if bun install --frozen-lockfile; then
+              exit 0
+            fi
+            if [ "${attempt}" = "3" ]; then
+              exit 1
+            fi
+            sleep "$((15 * attempt))"
+          done
+
+      - name: Verify rebased repository
+        id: verify
+        if: steps.sync.outputs.update_required == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun run lint
+          bun run typecheck
+          bun run typecheck:mobile
+          bun run build:web
+          bun run test
+          if ! git diff --quiet || ! git diff --cached --quiet; then
+            git status --short
+            echo "Verification modified tracked files. Commit the expected generated changes before syncing." >&2
+            exit 1
+          fi
+
+      - name: Recheck upstream and Fork main
+        id: recheck
+        if: steps.sync.outputs.update_required == 'true' && inputs.dry_run != true
+        shell: bash
+        env:
+          EXPECTED_REMOTE_MAIN_HEAD: ${{ steps.before_sync.outputs.remote_main_head }}
+          EXPECTED_UPSTREAM_HEAD: ${{ steps.sync.outputs.upstream_head }}
+        run: |
+          set -euo pipefail
+          upstream_head="$(
+            git ls-remote upstream refs/heads/main | awk 'NR == 1 { print $1 }'
+          )"
+          if [ -z "${upstream_head}" ] || [ "${upstream_head}" != "${EXPECTED_UPSTREAM_HEAD}" ]; then
+            echo "upstream/main changed during sync: expected ${EXPECTED_UPSTREAM_HEAD}, got ${upstream_head:-missing}." >&2
+            exit 1
+          fi
+          remote_main_head="$(
+            git ls-remote origin refs/heads/main | awk 'NR == 1 { print $1 }'
+          )"
+          if [ -z "${remote_main_head}" ] || [ "${remote_main_head}" != "${EXPECTED_REMOTE_MAIN_HEAD}" ]; then
+            echo "origin/main changed during sync: expected ${EXPECTED_REMOTE_MAIN_HEAD}, got ${remote_main_head:-missing}." >&2
+            exit 1
+          fi
+
+      - name: Check workflow push permission
+        if: steps.sync.outputs.update_required == 'true' && inputs.dry_run != true
+        shell: bash
+        env:
+          ORIGINAL_HEAD: ${{ steps.sync.outputs.original_head }}
+          UPSTREAM_REBASE_TOKEN: ${{ secrets.UPSTREAM_REBASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${UPSTREAM_REBASE_TOKEN:-}" ] && \
+             ! git diff --quiet "${ORIGINAL_HEAD}" HEAD -- .github/workflows; then
+            echo "The rebase changes .github/workflows, but GITHUB_TOKEN cannot push workflow changes." >&2
+            echo "Configure the UPSTREAM_REBASE_TOKEN secret with Contents and Workflows write permission." >&2
+            exit 1
+          fi
+
+      - name: Publish rebased main
+        id: publish
+        if: steps.sync.outputs.update_required == 'true' && inputs.dry_run != true
+        shell: bash
+        env:
+          EXPECTED_REMOTE_MAIN_HEAD: ${{ steps.before_sync.outputs.remote_main_head }}
+        run: |
+          set -euo pipefail
+          candidate_head="$(git rev-parse HEAD)"
+          git push \
+            --force-with-lease="refs/heads/main:${EXPECTED_REMOTE_MAIN_HEAD}" \
+            origin "${candidate_head}:refs/heads/main"
+          remote_main_head="$(
+            git ls-remote origin refs/heads/main | awk 'NR == 1 { print $1 }'
+          )"
+          if [ -z "${remote_main_head}" ] || [ "${remote_main_head}" != "${candidate_head}" ]; then
+            echo "Published main verification failed: expected ${candidate_head}, got ${remote_main_head:-missing}." >&2
+            exit 1
+          fi
+          echo "remote_head=${remote_main_head}" >> "${GITHUB_OUTPUT}"
+
+      - name: Report result
+        if: always() && steps.sync.outcome == 'success'
+        shell: bash
+        env:
+          FINAL_HEAD: ${{ steps.sync.outputs.final_head }}
+          LOCAL_COMMIT_COUNT: ${{ steps.sync.outputs.local_commit_count }}
+          ORIGINAL_HEAD: ${{ steps.sync.outputs.original_head }}
+          PUBLISH_OUTCOME: ${{ steps.publish.outcome }}
+          REASON: ${{ steps.sync.outputs.reason }}
+          REMOTE_MAIN_AFTER: ${{ steps.publish.outputs.remote_head }}
+          REMOTE_MAIN_BEFORE: ${{ steps.before_sync.outputs.remote_main_head }}
+          UPDATE_REQUIRED: ${{ steps.sync.outputs.update_required }}
+          UPSTREAM_COMMIT_COUNT: ${{ steps.sync.outputs.upstream_commit_count }}
+          UPSTREAM_HEAD: ${{ steps.sync.outputs.upstream_head }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+        run: |
+          set -euo pipefail
+          final_commit="$(git rev-parse HEAD)"
+          verify_result="${VERIFY_OUTCOME:-not_required}"
+          push_result="Not required / no upstream update"
+          published_remote="${REMOTE_MAIN_AFTER:-not updated}"
+          if [ "${UPDATE_REQUIRED}" = "true" ]; then
+            if [ "${DRY_RUN}" = "true" ]; then
+              push_result="Skipped by dry run"
+            elif [ "${PUBLISH_OUTCOME}" = "success" ]; then
+              push_result="Rebased main force-pushed with lease and verified"
+            elif [ "${PUBLISH_OUTCOME}" = "failure" ]; then
+              push_result="Failed; inspect the publish step and remote main"
+            else
+              push_result="Not published because verification or remote recheck did not succeed"
+            fi
+          fi
+
+          {
+            echo "### Upstream rebase"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Upstream head | \`${UPSTREAM_HEAD:0:12}\` |"
+            echo "| Fork main before | \`${REMOTE_MAIN_BEFORE:-${ORIGINAL_HEAD}}\` |"
+            echo "| Rebased main | \`${final_commit}\` |"
+            echo "| Published remote main | \`${published_remote}\` |"
+            echo "| Decision | \`${REASON}\` |"
+            echo "| Upstream commits in sync range | ${UPSTREAM_COMMIT_COUNT} |"
+            echo "| Local commits retained | ${LOCAL_COMMIT_COUNT} |"
+            echo "| Conflict policy | Local commit wins on conflict |"
+            echo "| Verification | \`${verify_result}\` |"
+            echo "| Push | ${push_result} |"
+            echo ""
+            echo "The previous main SHA is recorded above before any history rewrite. Restore it only after manual review if a published rebase must be rolled back."
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Report prepare failure
+        if: failure() && steps.sync.outcome != 'success'
+        shell: bash
+        env:
+          ORIGINAL_HEAD: ${{ steps.before_sync.outputs.main_head }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Upstream rebase failed before verification"
+            echo ""
+            echo "Previous main: ${ORIGINAL_HEAD}"
+            echo ""
+            echo "Check the workflow log for rebase conflicts, a dirty worktree, or a missing Fork/token permission. No commit was pushed."
+          } >> "${GITHUB_STEP_SUMMARY}"

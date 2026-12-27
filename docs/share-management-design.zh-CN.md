@@ -476,14 +476,14 @@
 
 ## 10. 数据模型与迁移
 
-附件库以 `0124_attachment_library.sql` 为基础；分享管理已落地 `0125_share_management.sql`、`0126_share_management_queries.sql` 和 `0127_share_privacy_and_tracking.sql`，不修改已执行的旧迁移。完整表结构和迁移说明见[工作区附件库实施计划](attachment-library-plan.zh-CN.md)。
+附件库以 `9901_attachment_library.sql` 为基础；分享管理已落地 `9902_share_management.sql`、`9903_share_management_queries.sql` 和 `9904_share_privacy_and_tracking.sql`，不修改已执行的旧迁移。完整表结构和迁移说明见[工作区附件库实施计划](attachment-library-plan.zh-CN.md)。
 
 ### 10.1 公开分享
 
 当前落地：
 
-- `memo_shares`、`notebook_shares`、`asset_shares` 均具备 `expires_at`、`view_count`、`last_viewed_at`；`notebook_shares` 和查询索引由 `0125_share_management.sql`、`0126_share_management_queries.sql` 补齐。
-- 三张公开分享表均由 `0127_share_privacy_and_tracking.sql` 增加 `track_views`，默认值为 `0`，即默认关闭访问统计。
+- `memo_shares`、`notebook_shares`、`asset_shares` 均具备 `expires_at`、`view_count`、`last_viewed_at`；`notebook_shares` 和查询索引由 `9902_share_management.sql`、`9903_share_management_queries.sql` 补齐。
+- 三张公开分享表均由 `9904_share_privacy_and_tracking.sql` 增加 `track_views`，默认值为 `0`，即默认关闭访问统计。
 - 访问统计仅在分享开启 `trackViews` 且内容成功打开时增加，列表和分页查询不增加。
 - 公开笔记、笔记本和附件分别通过 `POST /api/public/shares/:token/views`、`POST /api/public/notebook-shares/:token/views`、`POST /share/asset/:code/views` 显式上报；站内接收内容通过 `POST /api/v1/shared-with-me/views` 上报。
 - 列表、预览读取、分页、下载、`HEAD` 和资源读取接口本身不自动计数；前端在内容成功加载或展示后每次打开或预览上报一次。服务端重新校验会话或有效密码、有效期、来源内容状态和接收资格后原子递增，写入失败不阻断内容查看。
@@ -759,7 +759,7 @@
 
 ### 16.1 已落地范围
 
-- 新增 `0125_share_management.sql`：站内共享权限、有效期和访问统计，以及公开笔记本分享有效期和访问统计；历史站内共享迁移为“仅查看”。新增 `0126_share_management_queries.sql` 补齐分页、排序和接收侧查询索引。新增 `0127_share_privacy_and_tracking.sql`，为公开和站内分享增加默认关闭的 `track_views`，为站内分享增加默认开启的 `show_location`。
+- 新增 `9902_share_management.sql`：站内共享权限、有效期和访问统计，以及公开笔记本分享有效期和访问统计；历史站内共享迁移为“仅查看”。新增 `9903_share_management_queries.sql` 补齐分页、排序和接收侧查询索引。新增 `9904_share_privacy_and_tracking.sql`，为公开和站内分享增加默认关闭的 `track_views`，为站内分享增加默认开启的 `show_location`。
 - “个人中心 → 分享管理”已重构为“分享记录 / 接收记录”双 Tab，并在每个 Tab 内按笔记、笔记本、附件分区。分享管理页使用沉浸式宽内容区，1440px 为紧凑表格，1024px 及以下切换为样例卡片布局。
 - 六个列表分区独立使用服务端游标分页、服务端搜索与筛选、服务端列排序，并提供首屏总数、加载更多和失败重试；表头点击可切换排序方向。
 - 每个分区拥有独立搜索、分享方式或权限筛选、有效/已过期筛选、多选、分享时间范围选择和批量操作。附件搜索递归匹配共享文件夹后代；父分享记录始终保留，多个命中文件在父记录下默认展开为可折叠子结果列表，子结果支持预览及接收侧按权限下载/转存，分享级操作仍归属父记录。

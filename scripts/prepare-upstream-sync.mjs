@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 const protectedUpdaterPaths = [
   ".github/workflows",
   "scripts/prepare-upstream-sync.mjs",
+  "scripts/rebase-upstream-sync.mjs",
+  "scripts/rebase-upstream-sync.test.mjs",
   "scripts/upstream-sync-plan.mjs",
 ];
 
@@ -97,6 +99,8 @@ function prepareSnapshot(cwd, baseCommit, targetCommit) {
       ".",
       ":(exclude).github/workflows/**",
       ":(exclude)scripts/prepare-upstream-sync.mjs",
+      ":(exclude)scripts/rebase-upstream-sync.mjs",
+      ":(exclude)scripts/rebase-upstream-sync.test.mjs",
       ":(exclude)scripts/upstream-sync-plan.mjs",
     ],
     { allowFailure: true, cwd },

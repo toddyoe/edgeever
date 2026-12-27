@@ -568,10 +568,10 @@
 
 | Migration | 作用 |
 | --- | --- |
-| `0124_attachment_library.sql` | 建立 `resource_folders`、每工作区根目录、跨表命名空间保护、重建 `resources` 并回填 `workspace_id` / `folder_id` / `name_key` / `asset_category` / `public_code`，建立 `memo_resource_references`、`asset_shares`、初始 `internal_asset_shares`，为资源上传和待处理资源补 `folder_id`，并为 `api_tokens` 增加附件目录授权字段。 |
-| `0125_share_management.sql` | 为 `notebook_shares` 增加有效期与访问统计；重建 `internal_memo_shares`、`internal_notebook_shares`、`internal_asset_shares`，将权限扩展为 `read | download`，增加有效期、访问次数和最近访问时间，同时保留原有 ID、外键和唯一约束。 |
-| `0126_share_management_queries.sql` | 为分享记录、接收记录、创建者过滤和按时间排序补充索引。 |
-| `0127_share_privacy_and_tracking.sql` | 为公开分享增加 `track_views`，为站内分享增加 `track_views` 和 `show_location`，默认访问统计关闭、来源位置展示开启。 |
+| `9901_attachment_library.sql` | 建立 `resource_folders`、每工作区根目录、跨表命名空间保护、重建 `resources` 并回填 `workspace_id` / `folder_id` / `name_key` / `asset_category` / `public_code`，建立 `memo_resource_references`、`asset_shares`、初始 `internal_asset_shares`，为资源上传和待处理资源补 `folder_id`，并为 `api_tokens` 增加附件目录授权字段。 |
+| `9902_share_management.sql` | 为 `notebook_shares` 增加有效期与访问统计；重建 `internal_memo_shares`、`internal_notebook_shares`、`internal_asset_shares`，将权限扩展为 `read | download`，增加有效期、访问次数和最近访问时间，同时保留原有 ID、外键和唯一约束。 |
+| `9903_share_management_queries.sql` | 为分享记录、接收记录、创建者过滤和按时间排序补充索引。 |
+| `9904_share_privacy_and_tracking.sql` | 为公开分享增加 `track_views`，为站内分享增加 `track_views` 和 `show_location`，默认访问统计关闭、来源位置展示开启。 |
 
 附件库迁移步骤：
 

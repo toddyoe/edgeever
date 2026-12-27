@@ -19,7 +19,6 @@ import type {
   SharedWithMeNotebook,
 } from "@edgeever/shared";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { api } from "@/lib/api";
 import { isLocalMemoId } from "@/lib/local-mirror";

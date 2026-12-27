@@ -5,7 +5,6 @@ import { globSync, readFileSync } from "node:fs";
 import {
   isPublicMemoSharePagePath,
   parsePublicMemoSharePagePath,
-  PUBLIC_SHARE_MARKDOWN_PASSWORD,
   renderPublicMemoSharePage,
 } from "./share-page.ts";
 

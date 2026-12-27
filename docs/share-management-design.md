@@ -475,14 +475,14 @@ Transfers are currently synchronous Worker requests; there are no `share_transfe
 
 ## 10. Data model and migration
 
-The attachment library builds on `0124_attachment_library.sql`. Share management has landed `0125_share_management.sql`, `0126_share_management_queries.sql`, and `0127_share_privacy_and_tracking.sql`; migrations that have already run are never modified. See [Workspace Attachment Library Implementation Plan](attachment-library-plan.md) for the complete schema and migration details.
+The attachment library builds on `9901_attachment_library.sql`. Share management has landed `9902_share_management.sql`, `9903_share_management_queries.sql`, and `9904_share_privacy_and_tracking.sql`; migrations that have already run are never modified. See [Workspace Attachment Library Implementation Plan](attachment-library-plan.md) for the complete schema and migration details.
 
 ### 10.1 Public shares
 
 Current implementation:
 
-- `memo_shares`, `notebook_shares`, and `asset_shares` all have `expires_at`, `view_count`, and `last_viewed_at`; `notebook_shares` and the query indexes are added by `0125_share_management.sql` and `0126_share_management_queries.sql`.
-- All three public-share tables gain `track_views` from `0127_share_privacy_and_tracking.sql`, with a default of `0`, meaning view tracking is disabled by default.
+- `memo_shares`, `notebook_shares`, and `asset_shares` all have `expires_at`, `view_count`, and `last_viewed_at`; `notebook_shares` and the query indexes are added by `9902_share_management.sql` and `9903_share_management_queries.sql`.
+- All three public-share tables gain `track_views` from `9904_share_privacy_and_tracking.sql`, with a default of `0`, meaning view tracking is disabled by default.
 - View statistics increment only when the share enables `trackViews` and content opens successfully; list and pagination queries do not increment them.
 - Public notes, notebooks, and attachments report explicitly through `POST /api/public/shares/:token/views`, `POST /api/public/notebook-shares/:token/views`, and `POST /share/asset/:code/views`; received internal content reports through `POST /api/v1/shared-with-me/views`.
 - List, preview-read, pagination, download, `HEAD`, and resource-read endpoints do not count automatically. After content loads or displays successfully, the client reports once per open or preview. The server revalidates the session or valid password, expiry, source-content state, and recipient eligibility before atomically incrementing; a failed write never blocks viewing.
@@ -758,7 +758,7 @@ The following is the delivered first-phase scope. Work above the synchronous tra
 
 ### 16.1 Delivered scope
 
-- Added `0125_share_management.sql` for internal-share permission, expiry, and view tracking, plus public notebook-share expiry and view tracking; historical internal shares migrate to View only. Added `0126_share_management_queries.sql` for pagination, sorting, and recipient-side query indexes. Added `0127_share_privacy_and_tracking.sql` to add opt-in `track_views` to public and internal shares and default-on `show_location` to internal shares.
+- Added `9902_share_management.sql` for internal-share permission, expiry, and view tracking, plus public notebook-share expiry and view tracking; historical internal shares migrate to View only. Added `9903_share_management_queries.sql` for pagination, sorting, and recipient-side query indexes. Added `9904_share_privacy_and_tracking.sql` to add opt-in `track_views` to public and internal shares and default-on `show_location` to internal shares.
 - Personal Center → Share management is rebuilt with Share records / Received records tabs and Notes, Notebooks, and Attachments sections in each tab. The page uses an immersive wide content area: a compact table at 1440px and the sample card layout at 1024px and below.
 - All six list sections independently use server-side cursor pagination, server-side search and filters, server-side column sorting, first-screen totals, Load more, and failure retry; clicking a sortable header toggles direction.
 - Each section has independent search, method or permission filters, valid/expired filters, multi-selection, shared-date ranges, and bulk actions. Attachment search recursively matches descendant files in shared folders; the parent share record remains, and multiple matched files auto-expand as a collapsible child-result list. Child results support preview and, on the received side, permission-aware download/transfer, while share-level actions remain attached to the parent record.
