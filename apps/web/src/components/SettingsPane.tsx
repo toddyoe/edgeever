@@ -273,7 +273,7 @@ export const SettingsPane = ({
   const mobileTabItems = tabItems.filter((item) => item.key !== "shortcuts" || import.meta.env.DEV);
 
   const handleBack = () => {
-    if (window.matchMedia("(max-width: 1023px)").matches && activeMobileTab !== null) {
+    if (activeTab === "sharing" || (window.matchMedia("(max-width: 1023px)").matches && activeMobileTab !== null)) {
       selectTab(null);
     } else {
       onClose();
