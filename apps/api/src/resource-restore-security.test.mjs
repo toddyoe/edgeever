@@ -9,11 +9,18 @@ import { fetchEdgeEverApp } from "./index.ts";
 import { createSelfHostedStorageAdapter } from "./self-hosted-storage-adapter.ts";
 
 const fixtures = [];
+const backgroundTasks = [];
 const html = "<!doctype html><p>Untrusted attachment</p>";
 const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64"));
-const executionContext = { waitUntil() {}, passThroughOnException() {} };
+const executionContext = {
+  waitUntil(promise) {
+    backgroundTasks.push(Promise.resolve(promise));
+  },
+  passThroughOnException() {},
+};
 
 afterEach(async () => {
+  while (backgroundTasks.length) await Promise.all(backgroundTasks.splice(0));
   for (const { database, directory, server } of fixtures.splice(0)) {
     server?.stop(true);
     database.close();

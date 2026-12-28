@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import { createHash } from "node:crypto";
 import { S3Client } from "@aws-sdk/client-s3";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,10 +10,18 @@ import { createS3CompatibleStorageAdapter } from "./s3-compatible-storage-adapte
 
 const temporaryDirectories = [];
 const activeServers = [];
+const openDatabases = [];
 
 afterEach(async () => {
   while (activeServers.length > 0) {
     activeServers.pop()?.stop(true);
+  }
+  for (const database of openDatabases.splice(0)) {
+    try {
+      database.close();
+    } catch {
+      // The test may already have closed its connection.
+    }
   }
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
@@ -142,6 +151,7 @@ describe("S3-compatible storage adapter under Bun", () => {
     const directory = await mkdtemp(`${tmpdir()}/edgeever-s3-adapter-`);
     temporaryDirectories.push(directory);
     const database = new Database(join(directory, "edgeever.sqlite"), { create: true });
+    openDatabases.push(database);
     const { server, objects } = startMockS3Server();
     const storage = createAdapterForMock(database, server.port);
 
@@ -176,6 +186,7 @@ describe("S3-compatible storage adapter under Bun", () => {
     const directory = await mkdtemp(`${tmpdir()}/edgeever-s3-route-`);
     temporaryDirectories.push(directory);
     const database = new Database(join(directory, "edgeever.sqlite"), { create: true });
+    openDatabases.push(database);
     database.exec("PRAGMA foreign_keys = ON");
     const migrationDirectory = new URL("../../../migrations/", import.meta.url);
     for (const name of (await readdir(migrationDirectory)).filter((value) => value.endsWith(".sql")).sort()) {
@@ -189,12 +200,17 @@ describe("S3-compatible storage adapter under Bun", () => {
       EDGE_EVER_ALLOW_UNAUTHENTICATED: "true",
       EDGE_EVER_RUNTIME: "self-hosted-bun",
     };
+    const backgroundTasks = [];
+    const executionContext = {
+      waitUntil: (promise) => { backgroundTasks.push(Promise.resolve(promise)); },
+      passThroughOnException: () => undefined,
+    };
 
     const reqJson = async (path, init = {}) => {
       const response = await fetchEdgeEverApp(
         new Request(`http://edgeever.test${path}`, init),
         environment,
-        { waitUntil: () => undefined, passThroughOnException: () => undefined },
+        executionContext,
       );
       const payload = await response.json();
       if (!response.ok) throw new Error(`${response.status}: ${JSON.stringify(payload)}`);
@@ -254,13 +270,18 @@ describe("S3-compatible storage adapter under Bun", () => {
       method: "POST",
     });
     expect(completed.resource.byteSize).toBe(totalBytes);
+    expect(completed.resource.sha256).toBeNull();
+    await Promise.all(backgroundTasks.splice(0));
+    expect(database.query("SELECT sha256 FROM resources WHERE id = ?").get(completed.resource.id).sha256).toBe(
+      createHash("sha256").update(payload).digest("hex"),
+    );
 
     const download = await fetchEdgeEverApp(
       new Request(`http://edgeever.test/api/v1/resources/${completed.resource.id}/blob`, {
         headers: { Range: "bytes=0-15" },
       }),
       environment,
-      { waitUntil: () => undefined, passThroughOnException: () => undefined },
+      executionContext,
     );
     expect(download.status).toBe(206);
     expect(new Uint8Array(await download.arrayBuffer())).toEqual(payload.slice(0, 16));

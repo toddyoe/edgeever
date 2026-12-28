@@ -14,6 +14,7 @@ import { AppError, isAssetNameConflictError } from "./app-error";
 import { createId, isoNow } from "./entity-utils";
 import { assertInstanceUploadAllowed } from "./instance-policy";
 import { resolveObjectStorage } from "./object-storage";
+import { scheduleResourceSha256 } from "./resource-integrity";
 import {
   SUPPORTED_IMAGE_MIME_TYPES,
   deleteResourceObjectIfUnreferenced,
@@ -34,7 +35,7 @@ import {
   type ResourceRow,
 } from "./resource-service";
 import { getWorkspaceId } from "./request-auth";
-import type { BlobUploadedPart } from "./storage-contract";
+import type { BlobObjectAdapter, BlobUploadedPart } from "./storage-contract";
 import { assertResourceFolderAccess, resolveResourceAccess } from "./token-resource-access";
 
 export const RESOURCE_UPLOAD_PART_BYTES = 5 * 1024 * 1024;
@@ -142,7 +143,7 @@ const discardCompletedResourceUpload = async (context: AppContext, upload: Resou
 const getCompletedResourceForUpload = async (
   context: AppContext,
   upload: ResourceUploadRow,
-) => {
+): Promise<ResourceRow | null> => {
   const existing = await getResourceRowAnyWorkspace(context.env.storage.db, upload.resource_id);
   if (!existing) return null;
   if (existing.workspace_id !== upload.workspace_id) {
@@ -154,7 +155,7 @@ const getCompletedResourceForUpload = async (
   if (!matchesResourceUploadIdentity(existing, resourceUploadIdentity(upload))) {
     throw new AppError("resource_id_conflict", "This resource id is already used by a different upload.", 409);
   }
-  return mapResource(existing);
+  return existing;
 };
 
 const cleanupExpiredResourceUploads = async (context: AppContext) => {
@@ -631,7 +632,7 @@ const completeRestoredResourceUpload = async (
         filename,
         resourceNameKey(filename),
         upload.byte_size,
-        metadata.sha256,
+        null,
         metadata.width,
         metadata.height,
         JSON.stringify({ source: "edgeever-zip-import" }),
@@ -671,6 +672,17 @@ const completeRestoredResourceUpload = async (
 
   const resource = await getResourceRow(context.env.storage.db, upload.workspace_id, upload.resource_id);
   if (!resource) throw new AppError("not_found", "Resource not found", 404);
+  scheduleResourceSha256(context, resource);
+  return mapResource(resource);
+};
+
+const finishCompletedResourceForUpload = async (
+  context: AppContext,
+  upload: ResourceUploadRow,
+  resource: ResourceRow,
+): Promise<Resource> => {
+  scheduleResourceSha256(context, resource);
+  await discardCompletedResourceUpload(context, upload);
   return mapResource(resource);
 };
 
@@ -709,8 +721,7 @@ export const completeResourceUpload = async (
   if (!restoredMetadata) {
     const completed = await getCompletedResourceForUpload(context, upload);
     if (completed) {
-      await discardCompletedResourceUpload(context, upload);
-      return completed;
+      return finishCompletedResourceForUpload(context, upload, completed);
     }
   }
   const destination = await resolveObjectStorage(context.env, upload.storage_config_id);
@@ -719,18 +730,26 @@ export const completeResourceUpload = async (
     await multipart.complete(parts);
   } catch (error) {
     if (!restoredMetadata) {
-      let completed: Resource | null;
+      let completed: ResourceRow | null;
       try {
         completed = await getCompletedResourceForUpload(context, upload);
       } catch {
         throw error;
       }
       if (completed) {
-        await discardCompletedResourceUpload(context, upload);
-        return completed;
+        return finishCompletedResourceForUpload(context, upload, completed);
       }
     }
-    throw error;
+    let completedObject: BlobObjectAdapter | null;
+    try {
+      completedObject = await destination.store.get(upload.object_key);
+    } catch {
+      throw error;
+    }
+    if (!completedObject || (completedObject.size > 0 && completedObject.size !== upload.byte_size)) {
+      throw error;
+    }
+    await completedObject.body.cancel().catch(() => undefined);
   }
 
   if (restoredMetadata) {
@@ -810,7 +829,7 @@ export const completeResourceUpload = async (
       await context.env.storage.db.batch(statements);
       break;
     } catch (error) {
-      let completed: Resource | null;
+      let completed: ResourceRow | null;
       try {
         completed = await getCompletedResourceForUpload(context, upload);
       } catch (lookupError) {
@@ -818,8 +837,7 @@ export const completeResourceUpload = async (
         throw error;
       }
       if (completed) {
-        await discardCompletedResourceUpload(context, upload);
-        return completed;
+        return finishCompletedResourceForUpload(context, upload, completed);
       }
       if (upload.memo_id !== null || !isAssetNameConflictError(error) || attempt >= 4) {
         await deleteResourceObjectIfUnreferenced(context.env.storage.db, destination.store, upload.object_key);
@@ -839,6 +857,7 @@ export const completeResourceUpload = async (
 
   const resource = await getResourceRow(context.env.storage.db, upload.workspace_id, upload.resource_id);
   if (!resource) throw new AppError("not_found", "Resource not found", 404);
+  scheduleResourceSha256(context, resource);
   return mapResource(resource);
 };
 

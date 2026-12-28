@@ -10,7 +10,27 @@ import { createEdgeEverClient } from "../../../packages/client/src/index.ts";
 
 const temporaryDirectories = [];
 const openDatabases = [];
+const openEnvironments = [];
+const pendingBackgroundTasks = new WeakMap();
+
+const executionContextFor = (environment) => ({
+  waitUntil: (promise) => {
+    const pending = pendingBackgroundTasks.get(environment);
+    if (pending) pending.push(Promise.resolve(promise));
+  },
+  passThroughOnException: () => undefined,
+});
+
+const settleBackgroundTasks = async (environment) => {
+  const pending = pendingBackgroundTasks.get(environment);
+  if (!pending) return;
+  while (pending.length) await Promise.all(pending.splice(0));
+};
+
 afterEach(async () => {
+  for (const environment of openEnvironments.splice(0)) {
+    await settleBackgroundTasks(environment);
+  }
   for (const database of openDatabases.splice(0)) {
     try {
       database.close();
@@ -31,7 +51,7 @@ const createIntegrationFetch = (environment) => (input, init) => {
   return fetchEdgeEverApp(
     new Request(input, { ...init, headers }),
     environment,
-    { waitUntil: () => undefined, passThroughOnException: () => undefined },
+    executionContextFor(environment),
   );
 };
 
@@ -39,11 +59,34 @@ const requestJson = async (environment, path, init = {}) => {
   const response = await fetchEdgeEverApp(
     new Request(`http://edgeever.test${path}`, init),
     environment,
-    { waitUntil: () => undefined, passThroughOnException: () => undefined },
+    executionContextFor(environment),
   );
   const body = await response.json();
   if (!response.ok) throw new Error(`${response.status}: ${JSON.stringify(body)}`);
   return body;
+};
+
+const createTrackedExecutionContext = () => {
+  const pending = [];
+  return {
+    context: {
+      waitUntil: (promise) => { pending.push(Promise.resolve(promise)); },
+      passThroughOnException: () => undefined,
+    },
+    settle: async () => {
+      while (pending.length) await Promise.all(pending.splice(0));
+    },
+  };
+};
+
+const withTimeout = (promise, milliseconds, message) => {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), milliseconds);
+    }),
+  ]).finally(() => clearTimeout(timer));
 };
 const createIntegrationEnvironment = async () => {
   const directory = await mkdtemp(`${tmpdir()}/edgeever-upload-integration-`);
@@ -65,6 +108,8 @@ const createIntegrationEnvironment = async () => {
     EDGE_EVER_ALLOW_UNAUTHENTICATED: "true",
     EDGE_EVER_RUNTIME: "self-hosted-bun",
   };
+  openEnvironments.push(environment);
+  pendingBackgroundTasks.set(environment, []);
 
   return { database, resourcesDirectory, environment };
 };
@@ -89,7 +134,7 @@ describe("resource upload integration", () => {
       fetch: (input, init) => {
         uploadPaths.push(new URL(input).pathname);
         return fetchEdgeEverApp(new Request(input, init), environment,
-          { waitUntil: () => undefined, passThroughOnException: () => undefined });
+          executionContextFor(environment));
       },
     });
     const smallImage = new File([
@@ -113,7 +158,7 @@ describe("resource upload integration", () => {
       const { resource } = await client.uploadMemoResource(memo.memo.id, new File([svg], "diagram.SVG", { type }));
       expect(resource).toMatchObject({ kind: "image", mimeType: "image/svg+xml", filename: svgFilenames[index] });
       const response = await fetchEdgeEverApp(new Request(`http://edgeever.test${resource.url}`), environment,
-        { waitUntil: () => undefined, passThroughOnException: () => undefined });
+        executionContextFor(environment));
       expect(response.headers.get("content-disposition")).toStartWith("inline;");
       expect(response.headers.get("content-security-policy")).toContain("sandbox");
       expect(await response.text()).toBe(svg);
@@ -164,11 +209,48 @@ describe("resource upload integration", () => {
         });
       }
     }
-    const completed = await requestJson(environment, `/api/v1/resource-uploads/${started.upload.id}/complete`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
+    const checksumContext = createTrackedExecutionContext();
+    const uploadObjectKey = database.query("SELECT object_key FROM resource_uploads WHERE id = ?")
+      .get(started.upload.id).object_key;
+    const originalGet = environment.storage.resources.get;
+    let markChecksumReadStarted;
+    const checksumReadStarted = new Promise((resolve) => { markChecksumReadStarted = resolve; });
+    let releaseChecksumRead;
+    const checksumReadGate = new Promise((resolve) => { releaseChecksumRead = resolve; });
+    environment.storage.resources.get = async (key, options) => {
+      if (key === uploadObjectKey) {
+        markChecksumReadStarted();
+        await checksumReadGate;
+      }
+      return originalGet(key, options);
+    };
+
+    let completedResponse;
+    try {
+      completedResponse = await withTimeout(
+        fetchEdgeEverApp(
+          new Request(`http://edgeever.test/api/v1/resource-uploads/${started.upload.id}/complete`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: "{}",
+          }),
+          environment,
+          checksumContext.context,
+        ),
+        5_000,
+        "Upload completion waited for SHA-256 calculation.",
+      );
+      await withTimeout(
+        checksumReadStarted,
+        5_000,
+        "Upload completion did not schedule SHA-256 calculation.",
+      );
+    } finally {
+      releaseChecksumRead();
+      environment.storage.resources.get = originalGet;
+    }
+    expect(completedResponse.status).toBe(201);
+    const completed = await completedResponse.json();
 
     expect(completed.resource).toMatchObject({
       memoId: memo.memo.id,
@@ -176,9 +258,31 @@ describe("resource upload integration", () => {
       byteSize: file.byteLength,
       sha256: null,
     });
-    const row = database.query("SELECT object_key FROM resources WHERE id = ?").get(completed.resource.id);
+    await checksumContext.settle();
+    const expectedSha256 = createHash("sha256").update(file).digest("hex");
+    const row = database.query("SELECT object_key, sha256 FROM resources WHERE id = ?").get(completed.resource.id);
+    expect(row.sha256).toBe(expectedSha256);
     expect(await readFile(join(resourcesDirectory, row.object_key))).toEqual(file);
     expect(database.query("SELECT COUNT(*) AS count FROM resource_uploads").get().count).toBe(0);
+
+    const detailResponse = await fetchEdgeEverApp(
+      new Request(`http://edgeever.test/api/v1/resources/${completed.resource.id}/detail`),
+      environment,
+      checksumContext.context,
+    );
+    expect(detailResponse.headers.get("etag")).toBe(`"${expectedSha256}"`);
+    expect((await detailResponse.json()).resource.sha256).toBe(expectedSha256);
+
+    database.query("UPDATE resources SET sha256 = NULL WHERE id = ?").run(completed.resource.id);
+    const fallbackDetailResponse = await fetchEdgeEverApp(
+      new Request(`http://edgeever.test/api/v1/resources/${completed.resource.id}/detail`),
+      environment,
+      checksumContext.context,
+    );
+    expect(fallbackDetailResponse.headers.get("etag")).toBe(`"${expectedSha256}"`);
+    expect((await fallbackDetailResponse.json()).resource.sha256).toBe(expectedSha256);
+    expect(database.query("SELECT sha256 FROM resources WHERE id = ?").get(completed.resource.id).sha256)
+      .toBe(expectedSha256);
 
     const restoredBytes = new Uint8Array([9, 8, 7, 6, 5]);
     const restoredMetadata = {
@@ -214,21 +318,37 @@ describe("resource upload integration", () => {
       },
       body: restoredBytes,
     });
-    const restored = await requestJson(environment, `/api/v1/resource-uploads/${restoreStarted.upload.id}/complete`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
+    const restoreChecksumContext = createTrackedExecutionContext();
+    const restoreCompleteResponse = await fetchEdgeEverApp(
+      new Request(`http://edgeever.test/api/v1/resource-uploads/${restoreStarted.upload.id}/complete`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      }),
+      environment,
+      restoreChecksumContext.context,
+    );
+    expect(restoreCompleteResponse.status).toBe(201);
+    const restored = await restoreCompleteResponse.json();
     expect(restored.resource).toMatchObject({
       id: "res_restored",
       memoId: memo.memo.id,
       filename: "restored.bin",
       byteSize: restoredBytes.byteLength,
-      sha256: "backup-checksum",
+      sha256: null,
     });
-    const restoredRow = database.query("SELECT object_key FROM resources WHERE id = ?").get("res_restored");
+    await restoreChecksumContext.settle();
+    const expectedRestoredSha256 = createHash("sha256").update(restoredBytes).digest("hex");
+    const restoredRow = database.query("SELECT object_key, sha256 FROM resources WHERE id = ?").get("res_restored");
+    expect(restoredRow.sha256).toBe(expectedRestoredSha256);
     expect(await readFile(join(resourcesDirectory, restoredRow.object_key))).toEqual(restoredBytes);
-    database.close();
+    const restoredDetailResponse = await fetchEdgeEverApp(
+      new Request("http://edgeever.test/api/v1/resources/res_restored/detail"),
+      environment,
+      restoreChecksumContext.context,
+    );
+    expect(restoredDetailResponse.headers.get("etag")).toBe(`"${expectedRestoredSha256}"`);
+    expect((await restoredDetailResponse.json()).resource.sha256).toBe(expectedRestoredSha256);
   }, 30_000);
 
   test("keeps direct folder uploads idempotent and rejects conflicting resource ids", async () => {
@@ -262,7 +382,7 @@ describe("resource upload integration", () => {
     const recoveryResponse = await fetchEdgeEverApp(
       new Request(`http://edgeever.test/api/v1/resources/${renamedId}/upload-recovery`),
       environment,
-      { waitUntil: () => undefined, passThroughOnException: () => undefined },
+      executionContextFor(environment),
     );
     expect(recoveryResponse.status).toBe(200);
     expect(recoveryResponse.headers.get("Cache-Control")).toBe("no-store");
@@ -288,7 +408,6 @@ describe("resource upload integration", () => {
     const raceRow = database.query("SELECT object_key, sha256 FROM resources WHERE id = ?").get(raceId);
     expect(raceRow.sha256).toBe(createHash("sha256").update(expectedBytes).digest("hex"));
     expect(await readFile(join(resourcesDirectory, raceRow.object_key))).toEqual(Buffer.from(expectedBytes));
-    database.close();
   }, 30_000);
 
   test("reuses multipart sessions and recovers completed folder uploads", async () => {
@@ -327,7 +446,7 @@ describe("resource upload integration", () => {
         body: JSON.stringify({ ...payload, filename: "other.bin" }),
       }),
       environment,
-      { waitUntil: () => undefined, passThroughOnException: () => undefined },
+      executionContextFor(environment),
     );
     expect(conflictResponse.status).toBe(409);
     expect((await conflictResponse.json()).error.code).toBe("resource_id_conflict");
@@ -352,7 +471,7 @@ describe("resource upload integration", () => {
         body: JSON.stringify(payload),
       }),
       environment,
-      { waitUntil: () => undefined, passThroughOnException: () => undefined },
+      executionContextFor(environment),
     );
     expect(duplicateInit.status).toBe(409);
     expect((await duplicateInit.json()).error.code).toBe("resource_already_exists");
@@ -364,6 +483,5 @@ describe("resource upload integration", () => {
     });
     expect(recovered.resource.id).toBe(resourceId);
     expect(database.query("SELECT COUNT(*) AS count FROM resources WHERE id = ?").get(resourceId).count).toBe(1);
-    database.close();
   }, 30_000);
 });

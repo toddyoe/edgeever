@@ -9,6 +9,7 @@ import { apiError, badRequest, notFound } from "./http-errors";
 import { resolveObjectStorage } from "./object-storage";
 import { getSharedWithMeResourceRow } from "./internal-share-service";
 import { getPendingResourceBlobRow } from "./pending-resource-service";
+import { ensureResourceSha256 } from "./resource-integrity";
 import {
   SUPPORTED_IMAGE_MIME_TYPES,
   createResourceBlobResponse,
@@ -754,10 +755,12 @@ export const registerResourceRoutes = (
           "read this resource",
         );
       }
+      const resolvedResource = await ensureResourceSha256(context, resource);
+      context.header("Cache-Control", "no-store");
+      context.header("ETag", `"${resolvedResource.sha256}"`);
+      return context.json({ resource: mapResource(resolvedResource) });
     } catch (error) {
       return appErrorResponse(context, error);
     }
-    context.header("Cache-Control", "no-store");
-    return context.json({ resource: mapResource(resource) });
   });
 };

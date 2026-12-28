@@ -639,6 +639,7 @@ describe("resource detail route", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("ETag")).toBe('"checksum"');
     expect(await response.json()).toMatchObject({
       resource: {
         id: "res_1",

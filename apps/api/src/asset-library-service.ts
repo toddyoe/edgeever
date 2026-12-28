@@ -21,6 +21,7 @@ import type { AppContext } from "./api-context";
 import { AppError, isAssetNameConflictError } from "./app-error";
 import { createId, isoNow } from "./entity-utils";
 import { sha256Bytes } from "./hash-utils";
+import { persistMissingResourceSha256 } from "./resource-integrity";
 import { getAuditActor, getWorkspaceId, hasScopes } from "./request-auth";
 import {
   INTERNAL_WHITEBOARD_RESOURCE_BINDS,
@@ -925,16 +926,10 @@ export const readEditableResourceContent = async (context: AppContext, resourceI
   );
   let contentHash = resource.sha256;
   if (!contentHash) {
-    // Multipart uploads intentionally avoid hashing the whole object during
-    // commit. Editable text is capped at 64 MiB, so compute the checksum when
-    // the file is first opened and persist it for subsequent CAS saves.
+    // Legacy multipart rows can still have no checksum. Editable text is capped
+    // at 64 MiB, so reuse the bytes already read for CAS and persist it.
     contentHash = await sha256Bytes(bytes);
-    const now = isoNow();
-    await context.env.storage.db.prepare(
-      `UPDATE resources SET sha256 = ?, updated_at = ?
-       WHERE id = ? AND workspace_id = ? AND is_deleted = 0 AND sha256 IS NULL`,
-    ).bind(contentHash, now, resource.id, workspaceId).run();
-    resource = { ...resource, sha256: contentHash, updated_at: now };
+    resource = await persistMissingResourceSha256(context, resource, contentHash);
   }
   return { resource: mapResource(resource), ...decoded, maxBytes: MAX_EDITABLE_TEXT_BYTES, etag: contentHash };
 };
