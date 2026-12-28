@@ -193,6 +193,61 @@ describe("attachment library service", () => {
     expect(sqlite.query("SELECT byte_size FROM resources WHERE id = ?").get(resource.id)).toEqual({ byte_size: 0 });
   });
 
+  test("updates editable content through a single-resource asset share code", async () => {
+    const { context, sqlite } = createFixture();
+    const resource = await createTextResource(context(), {
+      folderId: "rf_root_ws_assets",
+      filename: "shared.txt",
+      bytes: new TextEncoder().encode("first"),
+    });
+    sqlite.query(
+      `INSERT INTO asset_shares (id, workspace_id, resource_id, token, public_code)
+       VALUES ('share_text', 'ws_assets', ?, 'share-text-token', 'sharetext')`,
+    ).run(resource.id);
+
+    const saved = await saveEditableResourceContent(
+      context(),
+      "sharetext",
+      resource.sha256,
+      new TextEncoder().encode("second"),
+    );
+
+    expect(saved.id).toBe(resource.id);
+    expect(saved.revision).toBe(resource.revision + 1);
+    expect((await readEditableResourceContent(context(), resource.id)).text).toBe("second");
+  });
+
+  test("rejects folder and cross-workspace asset share aliases for text updates", async () => {
+    const { context, sqlite } = createFixture();
+    const resource = await createTextResource(context(), {
+      folderId: "rf_root_ws_assets",
+      filename: "private.txt",
+      bytes: new TextEncoder().encode("private"),
+    });
+    const folder = await createResourceFolder(context(), {
+      parentId: "rf_root_ws_assets",
+      name: "Shared",
+    });
+    sqlite.query(
+      `INSERT INTO asset_shares (id, workspace_id, folder_id, token, public_code)
+       VALUES ('share_folder_alias', 'ws_assets', ?, 'folder-alias-token', 'folderalias')`,
+    ).run(folder.id);
+    sqlite.query("INSERT INTO workspaces (id, name, is_personal) VALUES ('ws_other_assets', 'Other', 0)").run();
+    sqlite.query(
+      `INSERT INTO asset_shares (id, workspace_id, resource_id, token, public_code)
+       VALUES ('share_other_workspace', 'ws_other_assets', ?, 'other-alias-token', 'otheralias')`,
+    ).run(resource.id);
+
+    for (const alias of ["folderalias", "otheralias"]) {
+      await expect(saveEditableResourceContent(
+        context(),
+        alias,
+        resource.sha256,
+        new TextEncoder().encode("blocked"),
+      )).rejects.toMatchObject({ code: "not_found", status: 404 });
+    }
+  });
+
   test("reports every referencing note before deleting a library resource", async () => {
     const { context, sqlite } = createFixture();
     const resource = await createTextResource(context(), {

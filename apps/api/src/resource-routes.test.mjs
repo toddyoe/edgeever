@@ -651,6 +651,34 @@ describe("resource detail route", () => {
     });
   });
 
+  test("resolves a single-resource asset share code within the workspace", async () => {
+    const environment = createEnvironment();
+    const lookups = [];
+    environment.storage.db.prepare = (sql) => ({
+      bind: (...bindings) => {
+        lookups.push({ sql, bindings });
+        return {
+          first: async () => sql.includes("FROM asset_shares") ? detailResourceRow : null,
+        };
+      },
+    });
+    const app = createApp(agentAuth, async () => null);
+
+    const response = await app.request("/api/v1/resources/sharetext/detail", {}, environment);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("ETag")).toBe('"checksum"');
+    expect(await response.json()).toMatchObject({
+      resource: {
+        id: "res_1",
+        workspaceId: "ws_1",
+        filename: "report.pdf",
+      },
+    });
+    expect(lookups.find(({ sql }) => sql.includes("FROM asset_shares"))?.bindings)
+      .toEqual(["ws_1", "sharetext"]);
+  });
+
   test("requires the resource read scope before looking up the row", async () => {
     const response = await createApp(
       { ...agentAuth, scopes: [] },

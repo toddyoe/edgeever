@@ -21,6 +21,7 @@ import type { AppContext } from "./api-context";
 import { AppError, isAssetNameConflictError } from "./app-error";
 import { createId, isoNow } from "./entity-utils";
 import { sha256Bytes } from "./hash-utils";
+import { getResourceRowByAssetShareCode } from "./resource-alias-service";
 import { persistMissingResourceSha256 } from "./resource-integrity";
 import { getAuditActor, getWorkspaceId, hasScopes } from "./request-auth";
 import {
@@ -941,7 +942,8 @@ export const saveEditableResourceContent = async (
   bytes: Uint8Array,
 ) => {
   const workspaceId = getWorkspaceId(context);
-  const current = await getResourceRow(context.env.storage.db, workspaceId, resourceId);
+  const current = await getResourceRow(context.env.storage.db, workspaceId, resourceId)
+    ?? await getResourceRowByAssetShareCode(context.env.storage.db, workspaceId, resourceId);
   if (!current) throw new AppError("not_found", "Resource not found", 404);
   const access = await resolveResourceAccess(context.env.storage.db, workspaceId,
     context.get("auth").resourceAccess, context.get("auth").resourceAccessLevel);
@@ -951,9 +953,9 @@ export const saveEditableResourceContent = async (
   }
   decodeEditableText(bytes, current.filename, current.mime_type);
   return replaceResourceContent(context, {
-    resourceId,
+    resourceId: current.id,
     expectedContentHash,
-    filename: current.filename || resourceId,
+    filename: current.filename || current.id,
     preserveFilename: true,
     mimeType: current.mime_type || "text/plain",
     bytes,

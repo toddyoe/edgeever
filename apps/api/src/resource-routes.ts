@@ -9,6 +9,7 @@ import { apiError, badRequest, notFound } from "./http-errors";
 import { resolveObjectStorage } from "./object-storage";
 import { getSharedWithMeResourceRow } from "./internal-share-service";
 import { getPendingResourceBlobRow } from "./pending-resource-service";
+import { getResourceRowByAssetShareCode } from "./resource-alias-service";
 import { ensureResourceSha256 } from "./resource-integrity";
 import {
   SUPPORTED_IMAGE_MIME_TYPES,
@@ -733,11 +734,13 @@ export const registerResourceRoutes = (
   app.get("/api/v1/resources/:id/detail", async (context) => {
     const denied = requireScopes(context, "read:resources");
     if (denied) return denied;
+    const resourceId = context.req.param("id");
+    const workspaceId = getWorkspaceId(context);
     const resource = await dependencies.getResourceRow(
       context.env.storage.db,
-      getWorkspaceId(context),
-      context.req.param("id"),
-    );
+      workspaceId,
+      resourceId,
+    ) ?? await getResourceRowByAssetShareCode(context.env.storage.db, workspaceId, resourceId);
     if (!resource) return apiError(context, "resource_not_found", "Resource not found", 404);
     try {
       assertResourceFolderAccess(
