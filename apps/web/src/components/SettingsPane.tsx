@@ -472,7 +472,10 @@ export const SettingsPane = ({
         {activeTab === "sharing" ? (
           <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-4 [scrollbar-gutter:stable] lg:mx-auto lg:w-full lg:max-w-[1280px] lg:px-6 lg:py-6">
             <Suspense fallback={<SettingsLoadingFallback />}>
-              <ShareManagementCard userId={user?.id ?? null} noteProse={noteProse} onWorkspaceChanged={refreshWorkspaceAfterChange} />
+              <div className="grid gap-4">
+                {cloud && !demoMode ? <CloudShareDomainCard cloud={cloud} /> : null}
+                <ShareManagementCard userId={user?.id ?? null} noteProse={noteProse} onWorkspaceChanged={refreshWorkspaceAfterChange} />
+              </div>
             </Suspense>
           </main>
         ) : (
