@@ -19,6 +19,10 @@ import {
 import { auditStatement } from "./audit";
 import type { AppContext } from "./api-context";
 import { AppError, isAssetNameConflictError } from "./app-error";
+import {
+  saveEditableResourceContentStream,
+  type EditableTextStreamInput,
+} from "./editable-text-content";
 import { createId, isoNow } from "./entity-utils";
 import { sha256Bytes } from "./hash-utils";
 import { getResourceRowByAssetShareCode } from "./resource-alias-service";
@@ -939,7 +943,7 @@ export const saveEditableResourceContent = async (
   context: AppContext,
   resourceId: string,
   expectedContentHash: string,
-  bytes: Uint8Array,
+  content: Uint8Array | EditableTextStreamInput,
 ) => {
   const workspaceId = getWorkspaceId(context);
   const current = await getResourceRow(context.env.storage.db, workspaceId, resourceId)
@@ -951,14 +955,23 @@ export const saveEditableResourceContent = async (
   if (!isEditableTextResource(current.mime_type, current.filename)) {
     throw new AppError("resource_not_editable", "This file type cannot be edited as text.", 415);
   }
-  decodeEditableText(bytes, current.filename, current.mime_type);
+  if (!(content instanceof Uint8Array)) {
+    return saveEditableResourceContentStream(
+      context,
+      current,
+      expectedContentHash,
+      getAuditActor(context),
+      content,
+    );
+  }
+  decodeEditableText(content, current.filename, current.mime_type);
   return replaceResourceContent(context, {
     resourceId: current.id,
     expectedContentHash,
     filename: current.filename || current.id,
     preserveFilename: true,
     mimeType: current.mime_type || "text/plain",
-    bytes,
+    bytes: content,
     actor: getAuditActor(context),
     allowEmptyContent: true,
   });

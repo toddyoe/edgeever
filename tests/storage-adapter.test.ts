@@ -21,6 +21,63 @@ describe("storage adapter", () => {
     });
   });
 
+  test("adds fixed-length streaming to Cloudflare R2 when the runtime provides it", async () => {
+    class TestFixedLengthStream extends TransformStream<ArrayBuffer | ArrayBufferView, Uint8Array> {
+      constructor(
+        _expectedLength: number | bigint,
+        _queuingStrategy?: { highWaterMark?: number | bigint },
+      ) {
+        super();
+      }
+    }
+
+    const runtime = globalThis as unknown as {
+      FixedLengthStream?: new (
+        expectedLength: number | bigint,
+        queuingStrategy?: { highWaterMark?: number | bigint },
+      ) => TransformStream<ArrayBuffer | ArrayBufferView, Uint8Array>;
+    };
+    const original = runtime.FixedLengthStream;
+    runtime.FixedLengthStream = TestFixedLengthStream;
+
+    try {
+      const db = { prepare: () => undefined, batch: () => undefined };
+      let uploadedKey = "";
+      let uploadedOptions: unknown;
+      let uploadedBytes: Uint8Array | undefined;
+      const resources = {
+        get: async () => null,
+        put: async (key: string, value: unknown, options?: unknown) => {
+          uploadedKey = key;
+          uploadedOptions = options;
+          uploadedBytes = new Uint8Array(await new Response(value as ReadableStream).arrayBuffer());
+          return { key };
+        },
+        delete: async () => undefined,
+      };
+      const adapter = createCloudflareStorageAdapter({ DB: db, RESOURCES: resources } as never);
+      const putStream = adapter.resources.putStream;
+
+      expect(putStream).toBeFunction();
+      expect(await adapter.resources.get("missing")).toBeNull();
+      const input = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array([1, 2]));
+          controller.enqueue(new Uint8Array([3, 4, 5]));
+          controller.close();
+        },
+      });
+      await putStream!("workspace/stream.txt", input, 5, { custom: "option" });
+
+      expect(uploadedKey).toBe("workspace/stream.txt");
+      expect(uploadedOptions).toEqual({ custom: "option" });
+      expect(uploadedBytes).toEqual(new Uint8Array([1, 2, 3, 4, 5]));
+    } finally {
+      if (original === undefined) delete runtime.FixedLengthStream;
+      else runtime.FixedLengthStream = original;
+    }
+  });
+
   test("keeps the self-hosted database dialect explicit", () => {
     expect(SELF_HOSTED_DATABASE_DIALECT).toBe("sqlite");
   });

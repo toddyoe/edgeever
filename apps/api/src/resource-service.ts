@@ -44,7 +44,10 @@ import type {
   DatabaseAdapter,
   PreparedStatementAdapter,
 } from "./storage-contract";
-import { synchronizeRenamedResourceLabels } from "./resource-reference-service";
+import {
+  commitResourceContentReplacement,
+  planResourceContentReplacement,
+} from "./resource-content-replacement";
 
 export const MAX_IMAGE_UPLOAD_BYTES = 100 * 1024 * 1024;
 export const MAX_ATTACHMENT_UPLOAD_BYTES = 1024 * 1024 * 1024;
@@ -826,83 +829,36 @@ export const replaceResourceContent = async (
   );
 
   const filename = (input.preserveFilename ? current.filename : normalizeFilename(input.filename)) || current.filename || input.resourceId;
-  const mimeType = input.mimeType || "application/octet-stream";
-  const assetCategory = classifyAssetCategory(mimeType, filename);
-  const nameKey = resourceNameKey(filename);
+  const target = planResourceContentReplacement(current, {
+    filename,
+    preserveFilename: input.preserveFilename,
+    mimeType: input.mimeType || "application/octet-stream",
+  });
   const contentHash = await sha256Bytes(input.bytes);
   if (
     contentHash === current.sha256
-    && (input.preserveFilename || filename === current.filename)
-    && mimeType === current.mime_type
+    && (target.preserveFilename || target.filename === current.filename)
+    && target.mimeType === current.mime_type
   ) return mapResource(current);
 
   const source = await resolveObjectStorage(context.env, current.storage_config_id);
-  // Keep the directory, not the previous version suffix: repeated saves must
-  // not grow beyond filesystem/object-store key limits.
-  const objectDirectory = current.object_key.slice(0, current.object_key.lastIndexOf("/") + 1);
-  const nextObjectKey = `${objectDirectory}${current.id}.version-${createId("blob")}`;
-  let candidateMayBeLive = false;
+  let candidateUploaded = false;
   try {
-    const customMetadata: Record<string, string> = { resourceId: current.id, filename };
-    if (current.memo_id) customMetadata.memoId = current.memo_id;
-    await source.store.put(nextObjectKey, input.bytes, {
-      httpMetadata: { contentType: mimeType, cacheControl: "private, max-age=3600" },
-      customMetadata,
-    });
-    const now = isoNow();
-    // A failed database response does not prove that its write failed. Retain
-    // bytes once the pointer update is submitted unless it is confirmed unused.
-    candidateMayBeLive = true;
-    const updated = await context.env.storage.db.prepare(
-      `UPDATE resources
-       SET object_key = ?, mime_type = ?, asset_category = ?, filename = COALESCE(?, filename),
-           name_key = ?, byte_size = ?, sha256 = ?, width = NULL, height = NULL,
-           revision = revision + 1, updated_at = ?
-       WHERE id = ? AND sha256 = ? AND is_deleted = 0
-       RETURNING id, public_code, workspace_id, folder_id, memo_id, original_memo_id, bucket_name,
-                 object_key, storage_config_id, kind, asset_category, mime_type, filename,
-                 name_key, byte_size, sha256, width, height, revision, created_at, updated_at`,
-    ).bind(
-      nextObjectKey,
-      mimeType,
-      assetCategory,
-      // NULL preserves the value held by this UPDATE, not the earlier read.
-      input.preserveFilename ? null : filename,
-      nameKey,
-      input.bytes.byteLength,
+    await source.store.put(target.nextObjectKey, input.bytes, target.putOptions);
+    candidateUploaded = true;
+    const updated = await commitResourceContentReplacement({
+      context,
+      current,
+      expectedContentHash: input.expectedContentHash,
+      target,
       contentHash,
-      now,
-      current.id,
-      input.expectedContentHash,
-    ).first<ResourceRow>();
-    if (!updated) {
-      candidateMayBeLive = false;
-      throw new AppError("resource_conflict", "The resource changed while it was being saved.", 409);
-    }
-
-    if (!input.preserveFilename && updated.filename && updated.filename !== current.filename) {
-      await synchronizeRenamedResourceLabels(context.env.storage.db, current.id, updated.filename);
-    }
-
-    await auditStatement(
-      context.env.storage.db,
-      input.actor.actorType,
-      input.actor.actorId,
-      "resource.content.update",
-      "resource",
-      current.id,
-      {
-        memoId: current.memo_id,
-        previousContentHash: current.sha256,
-        contentHash,
-        byteSize: input.bytes.byteLength,
-        mimeType,
-      },
-    ).run();
-    await source.store.delete(current.object_key).catch(() => undefined);
+      byteSize: input.bytes.byteLength,
+      actor: input.actor,
+      store: source.store,
+    });
     return mapResource(updated);
   } catch (error) {
-    if (!candidateMayBeLive) await source.store.delete(nextObjectKey).catch(() => undefined);
+    if (!candidateUploaded) await source.store.delete(target.nextObjectKey).catch(() => undefined);
     throw error;
   }
 };

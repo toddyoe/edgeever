@@ -71,6 +71,12 @@ const getAssetCategory = (value: string | undefined): AssetCategory | null => {
   return null;
 };
 
+const parseContentLength = (value: string | undefined): number | null => {
+  const trimmed = value?.trim();
+  if (!trimmed || !/^\d+$/.test(trimmed)) return null;
+  return Number(trimmed);
+};
+
 const appErrorResponse = (context: AppContext, error: unknown) => {
   if (error instanceof AppError) {
     return apiError(context, error.code, error.message, error.status, error.details);
@@ -388,16 +394,21 @@ export const registerAssetLibraryRoutes = (
     if (denied) return denied;
     const ifMatch = context.req.header("If-Match")?.trim().replace(/^W\//, "").replace(/^"|"$/g, "") ?? "";
     if (!ifMatch) return apiError(context, "precondition_required", "If-Match is required.", 428);
-    const declared = Number(context.req.header("Content-Length"));
-    if (Number.isFinite(declared) && declared > MAX_EDITABLE_TEXT_BYTES) {
+    const declared = parseContentLength(context.req.header("Content-Length"));
+    if (declared !== null && declared > MAX_EDITABLE_TEXT_BYTES) {
       return apiError(context, "resource_too_large_to_edit", "Text editing is limited to 64 MiB.", 413);
     }
     try {
-      const bytes = new Uint8Array(await context.req.arrayBuffer());
-      if (bytes.byteLength > MAX_EDITABLE_TEXT_BYTES) {
-        return apiError(context, "resource_too_large_to_edit", "Text editing is limited to 64 MiB.", 413);
+      const body = context.req.raw.body;
+      const content = declared !== null && body
+        ? { body, byteSize: declared }
+        : new Uint8Array(await context.req.arrayBuffer());
+      if (content instanceof Uint8Array) {
+        if (content.byteLength > MAX_EDITABLE_TEXT_BYTES) {
+          return apiError(context, "resource_too_large_to_edit", "Text editing is limited to 64 MiB.", 413);
+        }
       }
-      const resource = await saveEditableResourceContent(context, context.req.param("id"), ifMatch, bytes);
+      const resource = await saveEditableResourceContent(context, context.req.param("id"), ifMatch, content);
       context.header("ETag", `"${resource.sha256}"`);
       return context.json({ resource, etag: resource.sha256 });
     } catch (error) {

@@ -78,6 +78,16 @@ export type BlobMultipartUploadAdapter = {
 export type BlobStoreAdapter = {
   get: (key: string, options?: BlobGetOptions) => Promise<BlobObjectAdapter | null>;
   put: (key: string, value: unknown, options?: unknown) => Promise<unknown>;
+  /**
+   * Optional bounded-memory upload for stores that can consume a known-length
+   * stream directly. Callers fall back to `put` when this is unavailable.
+   */
+  putStream?: (
+    key: string,
+    value: ReadableStream<Uint8Array>,
+    byteSize: number,
+    options?: unknown,
+  ) => Promise<unknown>;
   createMultipartUpload: (key: string, options?: unknown) => Promise<BlobMultipartUploadAdapter>;
   resumeMultipartUpload: (key: string, uploadId: string) => BlobMultipartUploadAdapter;
   delete: (keys: string | string[]) => Promise<void>;

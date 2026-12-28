@@ -20,6 +20,47 @@ export type CloudflareStorageBindings = {
   RESOURCES: BlobStoreAdapter;
 };
 
+type FixedLengthStreamConstructor = new (
+  expectedLength: number | bigint,
+  queuingStrategy?: { highWaterMark?: number | bigint },
+) => TransformStream<ArrayBuffer | ArrayBufferView, Uint8Array>;
+
+const getFixedLengthStream = () =>
+  (globalThis as unknown as { FixedLengthStream?: FixedLengthStreamConstructor }).FixedLengthStream;
+
+const withFixedLengthStreaming = (resources: BlobStoreAdapter): BlobStoreAdapter => {
+  const FixedLengthStream = getFixedLengthStream();
+  if (!FixedLengthStream) return resources;
+
+  const putStream: NonNullable<BlobStoreAdapter["putStream"]> = async (
+    key,
+    value,
+    byteSize,
+    options,
+  ) => {
+    const fixedLengthStream = new FixedLengthStream(byteSize);
+    const inputPromise = (async () => {
+      await value.pipeTo(fixedLengthStream.writable);
+    })();
+    const uploadPromise = (async () => resources.put(key, fixedLengthStream.readable, options))();
+    const [inputResult, uploadResult] = await Promise.allSettled([
+      inputPromise,
+      uploadPromise,
+    ]);
+    if (inputResult.status === "rejected") throw inputResult.reason;
+    if (uploadResult.status === "rejected") throw uploadResult.reason;
+    return uploadResult.value;
+  };
+
+  return new Proxy(resources, {
+    get(target, property) {
+      if (property === "putStream") return putStream;
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+};
+
 /**
  * Adapts native Cloudflare bindings to the storage surface consumed by the
  * application. No route or service should construct this shape directly.
@@ -28,7 +69,7 @@ export const createCloudflareStorageAdapter = (
   bindings: CloudflareStorageBindings,
 ): StorageAdapter => ({
   db: bindings.DB,
-  resources: bindings.RESOURCES,
+  resources: withFixedLengthStreaming(bindings.RESOURCES),
   diagnostics: {
     database: "d1",
     resources: "r2",

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
 import { createSelfHostedStorageAdapter } from "./self-hosted-storage-adapter.ts";
+import { registerAssetLibraryRoutes } from "./asset-library-routes.ts";
 import { registerAssetShareRoutes } from "./asset-share-routes.ts";
 import {
   createResourceFolder,
@@ -79,6 +80,32 @@ const createFixture = () => {
     get: (key) => key === "auth" ? auth : undefined,
   });
   return { sqlite, storage, context, userAuth };
+};
+
+const streamFromChunks = (chunks) => new ReadableStream({
+  start(controller) {
+    for (const chunk of chunks) controller.enqueue(chunk);
+    controller.close();
+  },
+});
+
+const installStreamingStore = (storage, afterUpload) => {
+  const originalPut = storage.resources.put;
+  const originalDelete = storage.resources.delete;
+  const uploads = [];
+  const deleted = [];
+  storage.resources.putStream = async (key, body, byteSize, options) => {
+    const upload = { key, byteSize, bytes: null };
+    uploads.push(upload);
+    upload.bytes = new Uint8Array(await new Response(body).arrayBuffer());
+    await originalPut(key, upload.bytes, options);
+    await afterUpload?.(upload);
+  };
+  storage.resources.delete = async (keys) => {
+    deleted.push(...(Array.isArray(keys) ? keys : [keys]));
+    return originalDelete(keys);
+  };
+  return { uploads, deleted };
 };
 
 describe("attachment library service", () => {
@@ -191,6 +218,189 @@ describe("attachment library service", () => {
     );
     expect(cleared.byteSize).toBe(0);
     expect(sqlite.query("SELECT byte_size FROM resources WHERE id = ?").get(resource.id)).toEqual({ byte_size: 0 });
+  });
+
+  test("buffers streamed editable content when the storage adapter has no streaming upload", async () => {
+    const { context } = createFixture();
+    const resource = await createTextResource(context(), {
+      folderId: "rf_root_ws_assets",
+      filename: "fallback.txt",
+      bytes: new TextEncoder().encode("before"),
+    });
+    const bytes = new TextEncoder().encode("fallback stream");
+
+    const saved = await saveEditableResourceContent(context(), resource.id, resource.sha256, {
+      body: streamFromChunks([bytes.slice(0, 4), bytes.slice(4)]),
+      byteSize: bytes.byteLength,
+    });
+
+    expect(saved.revision).toBe(resource.revision + 1);
+    expect((await readEditableResourceContent(context(), resource.id)).text).toBe("fallback stream");
+  });
+
+  test("streams known-length text updates without changing the resource or public share identity", async () => {
+    const { context, storage } = createFixture();
+    const resource = await createTextResource(context(), {
+      folderId: "rf_root_ws_assets",
+      filename: "streamed.txt",
+      bytes: new TextEncoder().encode("first"),
+    });
+    const share = await createAssetShare(context(), { resourceId: resource.id });
+    const { uploads } = installStreamingStore(storage);
+    const bytes = new TextEncoder().encode("second \u4e2d\u6587 \ud83d\ude42");
+
+    const saved = await saveEditableResourceContent(context(), resource.id, resource.sha256, {
+      body: streamFromChunks([bytes.slice(0, 5), bytes.slice(5, 10), bytes.slice(10)]),
+      byteSize: bytes.byteLength,
+    });
+
+    expect(saved).toMatchObject({
+      id: resource.id,
+      publicCode: resource.publicCode,
+      revision: resource.revision + 1,
+    });
+    expect(uploads).toHaveLength(1);
+    expect(uploads[0].byteSize).toBe(bytes.byteLength);
+    expect(uploads[0].bytes).toEqual(bytes);
+    expect(await getPublicAssetResource(context().env.storage.db, share.code, resource.publicCode))
+      .toMatchObject({ id: resource.id, sha256: saved.sha256 });
+    expect((await readEditableResourceContent(context(), resource.id)).text).toBe("second \u4e2d\u6587 \ud83d\ude42");
+    const shareApp = new Hono();
+    registerAssetShareRoutes(shareApp);
+    const raw = await shareApp.request(`/share/asset/${share.code}/raw`, {}, { storage });
+    expect(raw.status).toBe(200);
+    expect(await raw.text()).toBe("second \u4e2d\u6587 \ud83d\ude42");
+  });
+
+  test("removes the streamed candidate without updating metadata or audit when content is unchanged", async () => {
+    const { context, sqlite, storage } = createFixture();
+    const bytes = new TextEncoder().encode("same streamed content");
+    const resource = await createTextResource(context(), {
+      folderId: "rf_root_ws_assets",
+      filename: "unchanged.txt",
+      bytes,
+    });
+    const before = sqlite.query("SELECT object_key, revision, updated_at FROM resources WHERE id = ?").get(resource.id);
+    const auditCount = () => sqlite.query(
+      "SELECT COUNT(*) AS count FROM audit_events WHERE entity_id = ? AND action = 'resource.content.update'",
+    ).get(resource.id).count;
+    const auditBefore = auditCount();
+    const { uploads, deleted } = installStreamingStore(storage);
+
+    const saved = await saveEditableResourceContent(context(), resource.id, resource.sha256, {
+      body: streamFromChunks([bytes.slice(0, 6), bytes.slice(6)]),
+      byteSize: bytes.byteLength,
+    });
+
+    expect(saved.revision).toBe(resource.revision);
+    expect(saved.sha256).toBe(resource.sha256);
+    expect(uploads).toHaveLength(1);
+    expect(deleted).toContain(uploads[0].key);
+    expect(auditCount()).toBe(auditBefore);
+    expect(sqlite.query("SELECT object_key, revision, updated_at FROM resources WHERE id = ?").get(resource.id))
+      .toEqual(before);
+    expect((await readEditableResourceContent(context(), resource.id)).text).toBe("same streamed content");
+  });
+
+  test("cleans up a streamed candidate when UTF-8 validation fails", async () => {
+    const { context, sqlite, storage } = createFixture();
+    const resource = await createTextResource(context(), {
+      folderId: "rf_root_ws_assets",
+      filename: "invalid.txt",
+      bytes: new TextEncoder().encode("valid"),
+    });
+    const before = sqlite.query("SELECT object_key, revision, sha256 FROM resources WHERE id = ?").get(resource.id);
+    const { uploads, deleted } = installStreamingStore(storage);
+
+    await expect(saveEditableResourceContent(context(), resource.id, resource.sha256, {
+      body: streamFromChunks([Uint8Array.of(0xe4), Uint8Array.of(0xbd)]),
+      byteSize: 2,
+    })).rejects.toMatchObject({ code: "editable_text_binary", status: 415 });
+
+    expect(uploads).toHaveLength(1);
+    expect(deleted).toContain(uploads[0].key);
+    expect(sqlite.query("SELECT object_key, revision, sha256 FROM resources WHERE id = ?").get(resource.id))
+      .toEqual(before);
+  });
+
+  test("cleans up a streamed candidate when a concurrent save wins the CAS update", async () => {
+    const { context, sqlite, storage } = createFixture();
+    const resource = await createTextResource(context(), {
+      folderId: "rf_root_ws_assets",
+      filename: "race.txt",
+      bytes: new TextEncoder().encode("before"),
+    });
+    const auditCount = () => sqlite.query(
+      "SELECT COUNT(*) AS count FROM audit_events WHERE entity_id = ? AND action = 'resource.content.update'",
+    ).get(resource.id).count;
+    const auditBefore = auditCount();
+    const { uploads, deleted } = installStreamingStore(storage, async () => {
+      sqlite.query("UPDATE resources SET sha256 = 'raced' WHERE id = ?").run(resource.id);
+    });
+    const bytes = new TextEncoder().encode("after");
+
+    await expect(saveEditableResourceContent(context(), resource.id, resource.sha256, {
+      body: streamFromChunks([bytes]),
+      byteSize: bytes.byteLength,
+    })).rejects.toMatchObject({ code: "resource_conflict", status: 409 });
+
+    expect(uploads).toHaveLength(1);
+    expect(deleted).toContain(uploads[0].key);
+    expect(sqlite.query("SELECT sha256, revision FROM resources WHERE id = ?").get(resource.id))
+      .toEqual({ sha256: "raced", revision: resource.revision });
+    expect(auditCount()).toBe(auditBefore);
+  });
+
+  test("raw content route streams explicit Content-Length bodies and rejects oversized declarations early", async () => {
+    const { context, storage, userAuth } = createFixture();
+    const resource = await createTextResource(context(), {
+      folderId: "rf_root_ws_assets",
+      filename: "route-stream.txt",
+      bytes: new TextEncoder().encode("before"),
+    });
+    const { uploads } = installStreamingStore(storage);
+    const app = new Hono();
+    app.use("/api/v1/*", async (c, next) => {
+      c.set("auth", userAuth);
+      await next();
+    });
+    registerAssetLibraryRoutes(app, {
+      clampNumber: (value, min, max) => Math.min(Math.max(value, min), max),
+      createAttachmentResource: (...args) => createAttachmentResource(...args),
+      createImageResource: async () => { throw new Error("Unexpected image upload"); },
+      initiateResourceUpload: async () => { throw new Error("Unexpected upload initialization"); },
+    });
+    const path = `/api/v1/assets/files/${resource.id}/content`;
+    const bytes = new TextEncoder().encode("route streamed body");
+
+    const response = await app.request(path, {
+      method: "PUT",
+      headers: {
+        "If-Match": resource.sha256,
+        "Content-Length": String(bytes.byteLength),
+        "Content-Type": "text/plain; charset=utf-8",
+      },
+      body: streamFromChunks([bytes.slice(0, 7), bytes.slice(7)]),
+    }, { storage });
+
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.resource).toMatchObject({ id: resource.id, revision: resource.revision + 1 });
+    expect(response.headers.get("ETag")).toBe(`"${payload.etag}"`);
+    expect(uploads).toHaveLength(1);
+
+    const oversized = await app.request(path, {
+      method: "PUT",
+      headers: { "If-Match": payload.etag, "Content-Length": "9".repeat(40) },
+    }, { storage });
+    expect(oversized.status).toBe(413);
+
+    const missingPrecondition = await app.request(path, {
+      method: "PUT",
+      headers: { "Content-Length": "1" },
+      body: "x",
+    }, { storage });
+    expect(missingPrecondition.status).toBe(428);
   });
 
   test("updates editable content through a single-resource asset share code", async () => {
