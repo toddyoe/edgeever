@@ -528,7 +528,7 @@ export const createResourceTransfer = ({ send, request, throwRequestError }: Ret
       form.append("expectedContentHash", expectedContentHash);
       form.append("mimeType", file.type || "application/octet-stream");
       if (file instanceof File) form.append("filename", file.name);
-      return request<ResourceResponse>(`/api/v1/assets/files/${encodeURIComponent(resourceId)}/content`, {
+      return request<ResourceResponse>(`/api/v1/resources/${encodeURIComponent(resourceId)}/blob`, {
         method: "PUT",
         body: form,
       });

@@ -693,7 +693,7 @@ describe("EdgeEver client HTTP contract", () => {
 
     await client.updateResourceContent("res/1", file, "previous");
 
-    expect(request.path).toBe("/api/v1/assets/files/res%2F1/content");
+    expect(request.path).toBe("/api/v1/resources/res%2F1/blob");
     expect(request.init.method).toBe("PUT");
     expect(request.init.body).toBeInstanceOf(FormData);
     expect(request.init.body.get("file")).toBeInstanceOf(File);
@@ -1207,8 +1207,8 @@ describe("EdgeEver client form uploads", () => {
     await client.updateResourceContent("res_2", new Blob(["raw"]), "hash-2");
 
     expect(calls.map((call) => [call.method, call.path])).toEqual([
-      ["PUT", "/api/v1/assets/files/res%201/content"],
-      ["PUT", "/api/v1/assets/files/res_2/content"],
+      ["PUT", "/api/v1/resources/res%201/blob"],
+      ["PUT", "/api/v1/resources/res_2/blob"],
     ]);
     expect(calls[0].body.get("expectedContentHash")).toBe("hash-1");
     expect(calls[0].body.get("mimeType")).toBe("image/png");
