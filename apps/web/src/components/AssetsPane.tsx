@@ -29,6 +29,8 @@ import { cn } from "@/lib/utils";
 import { WORKSPACE_PAGE_TITLE_CLASSNAME } from "@/lib/workspace-ui";
 import { flattenAssetFolderTree } from "./assets/AssetFolderTreeSelect";
 import "./assets/assets-pane.css";
+import { AssetDeleteBatchStatus } from "./assets/AssetDeleteBatchStatus";
+import { useAssetDeleteBatch } from "./assets/useAssetDeleteBatch";
 import { AssetShareDialog, type AssetShareTarget } from "./dialogs/AssetShareDialog";
 import { BulkAssetShareDialog } from "./dialogs/BulkAssetShareDialog";
 import {
@@ -48,7 +50,6 @@ import {
   type BlockedResourceDeleteState,
   type LayoutMode,
   type NameDialogState,
-  type ResourceDeleteBlock,
   type TextDocumentState,
 } from "./assets-pane-model";
 import {
@@ -273,53 +274,21 @@ export const AssetsPane = ({ onClose, repository, onOpenExecutionCenter, notePro
       await refresh();
     },
   });
-  const bulkDeleteMutation = useMutation({
-    mutationFn: async (items: AssetEntry[]) => {
-      const failed: Array<{ entry: AssetEntry; error: unknown }> = [];
-      let deleted = 0;
-      for (const entry of items) {
-        try {
-          if (entry.type === "folder") await repository.deleteResourceFolder(entry.folder.id);
-          else await repository.deleteAssetFile(entry.resource.id);
-          deleted += 1;
-        } catch (error) {
-          failed.push({ entry, error });
-        }
-      }
-      return { deleted, failed };
-    },
-    onSuccess: async (result) => {
-      setBulkDeleteOpen(false);
-      if (result.failed.length === 0) {
-        setSelectionMode(false);
-        setSelectedEntries(new Map());
-      } else {
-        setSelectedEntries(new Map(result.failed.map(({ entry }) => [entryKey(entry), entry])));
-        const blocked = result.failed.flatMap(({ entry, error }): ResourceDeleteBlock[] => {
-          if (entry.type !== "resource") return [];
-          const details = parseResourceInUseError(error);
-          return details ? [{ entry, details }] : [];
-        });
-        if (blocked.length > 0) {
-          setBlockedDelete({
-            blocks: blocked,
-            otherFailureCount: result.failed.length - blocked.length,
-          });
-        } else if (result.failed.some(({ error }) => isResourceInUseError(error))) {
-          setFeedback({
-            tone: "error",
-            message: t("assets.deleteBlockedDescription"),
-          });
-        } else {
-          setFeedback({
-            tone: "error",
-            message: t("assets.batchDeletePartial", { deleted: result.deleted, failed: result.failed.length }),
-          });
-        }
-      }
-      await refresh();
-    },
+  const bulkDelete = useAssetDeleteBatch({
+    repository,
+    refresh,
+    setSelectionMode,
+    setSelectedEntries,
+    setBlockedDelete,
+    setFeedback,
+    t,
   });
+
+  const startBulkDelete = () => {
+    if (bulkDelete.runningRef.current || selected.length === 0) return;
+    setBulkDeleteOpen(false);
+    bulkDelete.start(selected);
+  };
   const moveMutation = useMutation({
     mutationFn: (targetFolderId: string) => {
       const targets = moveEntries ?? [];
@@ -339,6 +308,7 @@ export const AssetsPane = ({ onClose, repository, onOpenExecutionCenter, notePro
   });
 
   const toggleEntry = (entry: AssetEntry) => {
+    if (bulkDelete.runningRef.current) return;
     setSelectedEntries((current) => {
       const next = new Map(current);
       const key = entryKey(entry);
@@ -347,7 +317,7 @@ export const AssetsPane = ({ onClose, repository, onOpenExecutionCenter, notePro
       return next;
     });
   };
-  const beginSelection = (entry: AssetEntry) => { setSelectedEntries((current) => new Map(current).set(entryKey(entry), entry)); setSelectionMode(true); };
+  const beginSelection = (entry: AssetEntry) => { if (!bulkDelete.runningRef.current) { setSelectedEntries((current) => new Map(current).set(entryKey(entry), entry)); setSelectionMode(true); } };
   const allVisibleSelected = entries.length > 0 && entries.every((entry) => selectedEntries.has(entryKey(entry)));
 
   const runUploadBatch = async (items: AssetUploadItem[], folderId: string) => {
@@ -643,16 +613,16 @@ export const AssetsPane = ({ onClose, repository, onOpenExecutionCenter, notePro
                 <SelectionActionButton
                   label={allVisibleSelected ? t("assets.deselectAll") : t("assets.selectAll")}
                   hideLabelOnNarrow={false}
-                  disabled={entries.length === 0}
+                  disabled={entries.length === 0 || bulkDelete.running}
                   onClick={() => setSelectedEntries(allVisibleSelected ? new Map() : new Map(entries.map((entry) => [entryKey(entry), entry])))}
                 />
-                <SelectionActionButton label={t("assets.move.action")} disabled={selected.length === 0} onClick={() => setMoveEntries(selected)}><MoveRight className="h-4 w-4" /></SelectionActionButton>
-                <SelectionActionButton label={t("assets.share.action")} disabled={selected.length === 0} onClick={() => setBulkShareOpen(true)}><Share2 className="h-4 w-4" /></SelectionActionButton>
-                <SelectionActionButton label={t("assets.download")} title={t("assets.downloadSelected", { count: selected.length })} disabled={selected.length === 0 || downloadPending} onClick={() => void downloadSelected()}>
+                <SelectionActionButton label={t("assets.move.action")} disabled={selected.length === 0 || bulkDelete.running} onClick={() => setMoveEntries(selected)}><MoveRight className="h-4 w-4" /></SelectionActionButton>
+                <SelectionActionButton label={t("assets.share.action")} disabled={selected.length === 0 || bulkDelete.running} onClick={() => setBulkShareOpen(true)}><Share2 className="h-4 w-4" /></SelectionActionButton>
+                <SelectionActionButton label={t("assets.download")} title={t("assets.downloadSelected", { count: selected.length })} disabled={selected.length === 0 || downloadPending || bulkDelete.running} onClick={() => void downloadSelected()}>
                   {downloadPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
                 </SelectionActionButton>
-                <SelectionActionButton label={t("common.delete")} title={t("assets.deleteSelected", { count: selected.length })} danger disabled={selected.length === 0} onClick={() => setBulkDeleteOpen(true)}><Trash2 className="h-4 w-4" /></SelectionActionButton>
-                <SelectionActionButton label={t("common.cancel")} onClick={() => setSelectionMode(false)}><X className="h-4 w-4" /></SelectionActionButton>
+                <SelectionActionButton label={t("common.delete")} title={t("assets.deleteSelected", { count: selected.length })} danger disabled={selected.length === 0 || bulkDelete.running} onClick={() => setBulkDeleteOpen(true)}><Trash2 className="h-4 w-4" /></SelectionActionButton>
+                <SelectionActionButton label={t("common.cancel")} disabled={bulkDelete.running} onClick={() => setSelectionMode(false)}><X className="h-4 w-4" /></SelectionActionButton>
                 <span className="flex h-8 shrink-0 items-center whitespace-nowrap px-2 text-xs font-medium text-slate-500">{t("assets.selectedCount", { count: selected.length })}</span>
               </div>
             </div>
@@ -739,6 +709,13 @@ export const AssetsPane = ({ onClose, repository, onOpenExecutionCenter, notePro
                 })}
               </div>
             </section>
+          ) : null}
+          {bulkDelete.items.length > 0 ? (
+            <AssetDeleteBatchStatus
+              items={bulkDelete.items}
+              running={bulkDelete.running}
+              onDismiss={bulkDelete.dismiss}
+            />
           ) : null}
           {feedback ? (
             <div role="status" className={cn("mx-auto mt-3 flex w-full max-w-6xl items-start gap-2 rounded-md border px-3 py-2 text-xs", feedback.tone === "error" ? "border-rose-200 bg-rose-50 text-rose-700" : "border-slate-200 bg-slate-50 text-slate-700")}>
@@ -912,9 +889,8 @@ export const AssetsPane = ({ onClose, repository, onOpenExecutionCenter, notePro
       {bulkDeleteOpen ? (
         <AppConfirmDialog title={t("assets.batchDeleteTitle", { count: selected.length })}
           description={t("assets.batchDeleteDescription", { count: selected.length })}
-          confirmLabel={t("assets.deleteSelected", { count: selected.length })} isWorking={bulkDeleteMutation.isPending}
-          error={bulkDeleteMutation.error instanceof Error ? bulkDeleteMutation.error.message : null}
-          onCancel={() => { bulkDeleteMutation.reset(); setBulkDeleteOpen(false); }} onConfirm={() => bulkDeleteMutation.mutate(selected)} />
+          confirmLabel={t("assets.deleteSelected", { count: selected.length })}
+          onCancel={() => setBulkDeleteOpen(false)} onConfirm={startBulkDelete} />
       ) : null}
       {bulkShareOpen ? (
         <BulkAssetShareDialog repository={repository} onOpenChange={setBulkShareOpen} targets={selected.map((entry) => ({

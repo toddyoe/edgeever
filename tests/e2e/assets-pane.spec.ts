@@ -197,6 +197,96 @@ test("deletes a standalone attachment from the manager and accepts an idempotent
   }
 });
 
+test("deletes selected attachments in the background and keeps existing failure feedback", async ({ page, request }) => {
+  const rootFolder = (await getResourceFolders(request))[0];
+  expect(rootFolder).toBeTruthy();
+  const suffix = Date.now();
+  const created: Array<{ id: string; filename: string }> = [];
+  let memoId: string | null = null;
+
+  try {
+    for (const label of ["success-a", "success-b", "failure", "referenced"]) {
+      const filename = `async-delete-${label}-${suffix}.txt`;
+      const response = await request.post(`/api/v1/assets/folders/${encodeURIComponent(rootFolder!.id)}/text`, {
+        data: { folderId: rootFolder!.id, filename, content: label },
+      });
+      expect(response.status(), await response.text()).toBe(201);
+      created.push({
+        id: (await response.json() as { resource: { id: string } }).resource.id,
+        filename,
+      });
+    }
+    const failure = created[2];
+    const referenced = created[3];
+    const failureFilename = failure!.filename;
+    const referencedFilename = referenced!.filename;
+    expect(failure).toBeTruthy();
+    expect(referenced).toBeTruthy();
+
+    const notebooksResponse = await request.get("/api/v1/notebooks");
+    expect(notebooksResponse.ok(), await notebooksResponse.text()).toBe(true);
+    const notebookId = (await notebooksResponse.json() as { notebooks: Array<{ id: string }> }).notebooks[0]?.id;
+    if (!notebookId) throw new Error("The local workspace has no notebook for the referenced attachment test.");
+    const memoResponse = await request.post("/api/v1/memos", {
+      data: {
+        notebookId,
+        title: `Async delete reference ${suffix}`,
+        contentMarkdown: `Use [the attachment](edgeever-resource://resource/${referenced!.id})`,
+      },
+    });
+    expect(memoResponse.status(), await memoResponse.text()).toBe(201);
+    memoId = (await memoResponse.json() as { memo: { id: string } }).memo.id;
+
+    await page.route("**/api/v1/assets/files/**", async (route) => {
+      if (route.request().method() === "DELETE" && route.request().url().endsWith(failure!.id)) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        await route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ error: { code: "internal_error", message: "Injected batch delete failure" } }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    {
+      await page.goto("/");
+      await page.getByRole("button", { name: "附件", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "附件管理", exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "多选", exact: true }).click();
+      for (const item of created) {
+        await page.locator("article").filter({ hasText: item.filename }).getByRole("checkbox", {
+          name: `选择附件 ${item.filename}`,
+          exact: true,
+        }).click();
+      }
+      await page.getByRole("button", { name: "删除所选 (4)", exact: true }).click();
+      const confirmation = page.getByRole("dialog");
+      await confirmation.getByRole("button", { name: "删除所选 (4)", exact: true }).click();
+
+      await expect(confirmation).toHaveCount(0);
+      await expect(page.getByTestId("asset-delete-batch-status")).toContainText("正在删除");
+      await expect(page.getByTestId("asset-delete-batch-status")).toContainText("删除中：");
+
+      await expect(page.getByTestId("asset-delete-batch-status")).toContainText("批量删除结果");
+      await expect(page.getByTestId("asset-delete-batch-status")).toContainText("已删除：2 · 失败：2");
+      const blocked = page.getByRole("dialog");
+      await expect(blocked.getByRole("heading", { name: "无法删除附件", exact: true })).toBeVisible();
+      await expect(blocked.getByText(referencedFilename, { exact: true })).toBeVisible();
+      await expect(blocked.getByText(failureFilename, { exact: true })).toHaveCount(0);
+      await expect(blocked.getByText("另有 1 项因其他原因未能删除，已保留勾选。", { exact: true })).toBeVisible();
+      await expect(blocked.getByRole("button", { name: new RegExp("打开笔记$") })).toBeVisible();
+      await blocked.getByRole("button", { name: "关闭", exact: true }).click();
+      await expect(page.getByText("已删除 2 个附件，2 个删除失败，失败项已保留勾选以便重试。", { exact: true })).toBeVisible();
+      await expect(page.locator("article").filter({ hasText: failureFilename })).toBeVisible();
+    }
+  } finally {
+    for (const item of created) await request.delete(`/api/v1/resources/${item.id}`);
+    if (memoId) await request.delete(`/api/v1/memos/${memoId}?permanent=true`);
+  }
+});
+
 test("copies text selected in a plain-text attachment preview", async ({ page, request }) => {
   const rootFolder = (await getResourceFolders(request))[0];
   expect(rootFolder).toBeTruthy();

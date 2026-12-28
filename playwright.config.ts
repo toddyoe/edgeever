@@ -10,6 +10,7 @@ const workers = Number.isInteger(parsedWorkers) && parsedWorkers > 0
     ? 1
     : 3;
 const chromiumExecutablePath = process.env.EDGE_EVER_E2E_CHROMIUM_EXECUTABLE?.trim();
+const externalBaseURL = process.env.EDGE_EVER_E2E_BASE_URL?.trim();
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -21,7 +22,7 @@ export default defineConfig({
     timeout: 10_000,
   },
   use: {
-    baseURL: "http://127.0.0.1:5173",
+    baseURL: externalBaseURL || "http://127.0.0.1:5173",
     locale: "zh-CN",
     storageState: E2E_STORAGE_STATE_PATH,
     screenshot: "only-on-failure",
@@ -42,7 +43,7 @@ export default defineConfig({
       use: { ...devices["Desktop Safari"] },
     },
   ],
-  webServer: {
+  webServer: externalBaseURL ? undefined : {
     command: "bun run dev",
     url: "http://127.0.0.1:5173/api/health",
     reuseExistingServer: !process.env.CI,
