@@ -22,10 +22,30 @@ describe("ShareMemoDialog raw markdown link support", () => {
       globalThis.window = { location: { origin: "https://notes.example.com" } };
       expect(getPublicShareUrl("我的笔记")).toBe(`https://notes.example.com/share/note/${encodeURIComponent("我的笔记")}`);
       expect(getPublicRawShareUrl("我的笔记")).toBe(`https://notes.example.com/share/note/${encodeURIComponent("我的笔记")}/raw`);
+      expect(getPublicShareUrl("我的笔记", "https://public.example.com/")).toBe(
+        `https://public.example.com/share/note/${encodeURIComponent("我的笔记")}`,
+      );
+      expect(getPublicRawShareUrl("我的笔记", "https://public.example.com/")).toBe(
+        `https://public.example.com/share/note/${encodeURIComponent("我的笔记")}/raw`,
+      );
     } finally {
       if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
       else delete globalThis.window;
     }
+  });
+
+  test("does not query or create public shares when the workspace disables public sharing", () => {
+    expect(source).toContain('const publicSharingDisabled = session?.publicSharingEnabled === false;');
+    expect(source).toContain('enabled: open && activeTab === "public" && !demoMode && !publicSharingDisabled');
+    expect(source).toContain('t(session?.cloud?.isTrial ? "sharing.trialDisabled" : "sharing.instanceDisabled")');
+    expect(source).toContain('session?.cloud?.isTrial && billingLink');
+    expect(source).toContain('t("accountInfo.cloudUpgrade")');
+  });
+
+  test("uses the configured public share origin for note and raw links", () => {
+    expect(source).toContain("const publicShareOrigin = session?.publicShareOrigin ?? null;");
+    expect(source).toContain("getPublicShareUrl(shareSegment, publicShareOrigin)");
+    expect(source).toContain("getPublicRawShareUrl(shareSegment, publicShareOrigin)");
   });
 
   test("renders the raw text link row with copy and open controls in the link row", () => {

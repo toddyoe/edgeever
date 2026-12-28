@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ExternalLink,
   Eye,
   EyeOff,
   Globe,
@@ -42,14 +43,16 @@ import { MemoNotebookSites } from "../MemoNotebookSites";
 
 import { memoShareQueryKey } from "@/lib/memo-share-query";
 
-const getPublicShareBaseUrl = () =>
-  getConfiguredDesktopApiBaseUrl() || (typeof window !== "undefined" ? window.location.origin : "");
+const getPublicShareBaseUrl = (originOverride?: string | null) =>
+  originOverride?.trim()
+  || getConfiguredDesktopApiBaseUrl()
+  || (typeof window !== "undefined" ? window.location.origin : "");
 
-export const getPublicShareUrl = (segment: string) =>
-  `${getPublicShareBaseUrl().replace(/\/$/, "")}${publicNoteSharePath(segment)}`;
+export const getPublicShareUrl = (segment: string, originOverride?: string | null) =>
+  `${getPublicShareBaseUrl(originOverride).replace(/\/$/, "")}${publicNoteSharePath(segment)}`;
 
-export const getPublicRawShareUrl = (segment: string) =>
-  `${getPublicShareBaseUrl().replace(/\/$/, "")}${publicNoteRawSharePath(segment)}`;
+export const getPublicRawShareUrl = (segment: string, originOverride?: string | null) =>
+  `${getPublicShareBaseUrl(originOverride).replace(/\/$/, "")}${publicNoteRawSharePath(segment)}`;
 
 export { memoShareQueryKey } from "@/lib/memo-share-query";
 
@@ -172,8 +175,8 @@ export const ShareMemoDialog = ({
   const revealedPassword = share?.passwordProtected ? share.password ?? "" : "";
   const hasPassword = Boolean(share?.passwordProtected && revealedPassword);
   const shareSegment = share ? memoSharePathSegment(share) : "";
-  const shareUrl = shareSegment ? getPublicShareUrl(shareSegment) : "";
-  const rawUrl = shareSegment ? getPublicRawShareUrl(shareSegment) : "";
+  const shareUrl = shareSegment ? getPublicShareUrl(shareSegment, publicShareOrigin) : "";
+  const rawUrl = shareSegment ? getPublicRawShareUrl(shareSegment, publicShareOrigin) : "";
   const isWorking = shareQuery.isLoading || createMutation.isPending || trackingMutation.isPending || passwordMutation.isPending || presentationMutation.isPending || slugMutation.isPending || expiryMutation.isPending || revokeMutation.isPending;
   const slugTaken = slugMutation.error instanceof ApiRequestError && slugMutation.error.code === "share_slug_taken";
   const expiryInvalid = expiryMutation.error instanceof ApiRequestError && expiryMutation.error.code === "share_expiry_invalid";
@@ -232,6 +235,21 @@ export const ShareMemoDialog = ({
         <p className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs leading-5 text-slate-600" role="status">
           {t("sharing.demoDisabled")}
         </p>
+      ) : publicSharingDisabled ? (
+        <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs leading-5 text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300" role="status">
+          <p>{t(session?.cloud?.isTrial ? "sharing.trialDisabled" : "sharing.instanceDisabled")}</p>
+          {session?.cloud?.isTrial && billingLink ? (
+            <a
+              href={billingLink.href}
+              target={billingLink.openInNewTab ? "_blank" : undefined}
+              rel={billingLink.openInNewTab ? "noopener noreferrer" : undefined}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[#2a3037] px-3 text-xs font-medium text-white transition-colors hover:bg-[#363c44] dark:bg-[#e8eaed] dark:text-[#141619] dark:hover:bg-white"
+            >
+              <span>{t("accountInfo.cloudUpgrade")}</span>
+              {billingLink.openInNewTab ? <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" /> : null}
+            </a>
+          ) : null}
+        </div>
       ) : (
         <>
           <MemoNotebookSites key={memoId} memoId={memoId} />

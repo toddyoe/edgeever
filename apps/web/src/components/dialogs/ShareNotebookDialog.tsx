@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronDown,
+  ExternalLink,
   Eye,
   EyeOff,
   Globe,
@@ -32,6 +33,7 @@ import { SHARE_DIALOG_PRIMARY_BUTTON_CLASS_NAME } from "./share-dialog-layout";
 import { NotebookSiteSettings } from "../NotebookSiteSettings";
 import { SHARE_ADDRESS_DEFAULT_LENGTH, type AuthSession } from "@edgeever/shared";
 import { api, ApiRequestError, getConfiguredDesktopApiBaseUrl } from "@/lib/api";
+import { isMobileAppShell, resolveBillingLink } from "@/lib/cloud-tier";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { useCopyFeedback } from "@/lib/use-copy-feedback";
@@ -169,7 +171,7 @@ export const ShareNotebookDialog = ({
 
   const revealedPassword = share?.passwordProtected ? share.password ?? "" : "";
   const hasPassword = Boolean(share?.passwordProtected && revealedPassword);
-  const shareUrl = share ? getPublicNotebookShareUrl(share.token, share.siteSlug) : "";
+  const shareUrl = share ? getPublicNotebookShareUrl(share.token, share.siteSlug, publicShareOrigin) : "";
   const sitePath = `/notebooks/${encodeURIComponent(notebookId)}/site`;
   const busy = query.isFetching || create.isPending || trackingMutation.isPending || slugMutation.isPending || revoke.isPending || passwordMutation.isPending || expiryMutation.isPending;
   const slugTaken = slugMutation.error instanceof ApiRequestError && slugMutation.error.code === "site_slug_conflict";
@@ -219,6 +221,21 @@ export const ShareNotebookDialog = ({
         <p className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs leading-5 text-slate-600" role="status">
           {t("sharing.demoDisabled")}
         </p>
+      ) : publicSharingDisabled ? (
+        <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs leading-5 text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300" role="status">
+          <p>{t(session?.cloud?.isTrial ? "sharing.trialDisabled" : "sharing.instanceDisabled")}</p>
+          {session?.cloud?.isTrial && billingLink ? (
+            <a
+              href={billingLink.href}
+              target={billingLink.openInNewTab ? "_blank" : undefined}
+              rel={billingLink.openInNewTab ? "noopener noreferrer" : undefined}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[#2a3037] px-3 text-xs font-medium text-white transition-colors hover:bg-[#363c44] dark:bg-[#e8eaed] dark:text-[#141619] dark:hover:bg-white"
+            >
+              <span>{t("accountInfo.cloudUpgrade")}</span>
+              {billingLink.openInNewTab ? <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" /> : null}
+            </a>
+          ) : null}
+        </div>
       ) : query.isPending ? (
         <div className="flex min-h-20 items-center justify-center text-slate-500" role="status">
           <LoaderCircle className="h-5 w-5 animate-spin" aria-label={t("sharing.publicLoading")} />
