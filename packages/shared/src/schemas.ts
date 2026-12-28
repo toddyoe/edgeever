@@ -409,6 +409,7 @@ export const ResourceMoveSchema = z.object({
 export const AssetShareCreateSchema = z.object({
   resourceId: z.string().trim().min(1).max(160).optional(),
   folderId: z.string().trim().min(1).max(160).optional(),
+  createOnly: z.boolean().optional().default(false),
   codeLength: z.number().int()
     .min(ASSET_SHARE_CODE_MIN_LENGTH)
     .max(ASSET_SHARE_CODE_MAX_LENGTH)

@@ -1162,6 +1162,80 @@ describe("attachment library service", () => {
     const managed = await getAssetShareForManagement(managedContext(), share.id);
     expect(managed.password).toBe(rotated.password);
   });
+
+  test("looks up and creates an asset share by target without loading the share management list", async () => {
+    const { context, storage, userAuth } = createFixture();
+    const folder = await createResourceFolder(context(), {
+      parentId: "rf_root_ws_assets",
+      name: "Direct target lookup",
+    });
+    const first = await createTextResource(context(), {
+      folderId: folder.id,
+      filename: "first.txt",
+      bytes: new TextEncoder().encode("first"),
+    });
+    const second = await createTextResource(context(), {
+      folderId: folder.id,
+      filename: "second.txt",
+      bytes: new TextEncoder().encode("second"),
+    });
+    const created = await createAssetShare(context(), { resourceId: first.id });
+    const app = new Hono();
+    app.use("/api/v1/*", async (c, next) => {
+      c.set("auth", userAuth);
+      await next();
+    });
+    registerAssetShareRoutes(app);
+
+    const firstLookup = await app.request(
+      `/api/v1/assets/shares/target?resourceId=${encodeURIComponent(first.id)}`,
+      {},
+      { storage },
+    );
+    expect(firstLookup.status).toBe(200);
+    expect((await firstLookup.json()).share.id).toBe(created.id);
+
+    const missingLookup = await app.request(
+      `/api/v1/assets/shares/target?resourceId=${encodeURIComponent(second.id)}`,
+      {},
+      { storage },
+    );
+    expect(missingLookup.status).toBe(200);
+    expect((await missingLookup.json()).share).toBeNull();
+
+    const createdSecond = await app.request("/api/v1/assets/shares", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ resourceId: second.id, createOnly: true }),
+    }, { storage });
+    expect(createdSecond.status).toBe(201);
+    const createdSecondShare = (await createdSecond.json()).share;
+
+    const duplicate = await createAssetShare(context(), { resourceId: second.id, createOnly: true });
+    expect(duplicate).toBeNull();
+    expect((await createAssetShare(context(), { resourceId: second.id }))?.id).toBe(
+      createdSecondShare.id,
+    );
+
+    await storage.db.prepare("UPDATE resources SET is_deleted = 1 WHERE id = ?").bind(second.id).run();
+    const staleLookup = await app.request(
+      `/api/v1/assets/shares/target?resourceId=${encodeURIComponent(second.id)}`,
+      {},
+      { storage },
+    );
+    expect(staleLookup.status).toBe(200);
+    expect((await staleLookup.json()).share).toBeNull();
+    const staleCreate = await app.request("/api/v1/assets/shares", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ resourceId: second.id }),
+    }, { storage });
+    expect(staleCreate.status).toBe(404);
+    await storage.db.prepare("UPDATE resources SET is_deleted = 0 WHERE id = ?").bind(second.id).run();
+    const restored = await createAssetShare(context(), { resourceId: second.id });
+    expect(restored?.id).toBe(createdSecondShare.id);
+  });
+
   test("regenerates a random code when a custom code is cleared", async () => {
     const { context, sqlite, userAuth } = createFixture();
     const firstFolder = await createResourceFolder(context(), {

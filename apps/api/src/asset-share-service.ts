@@ -111,7 +111,7 @@ const requireTarget = async (
   }
   if (resourceId) {
     const resource = await getResourceRow(db, workspaceId, resourceId);
-    if (!resource) throw new AppError("not_found", "Resource not found", 404);
+    if (!resource || resource.is_deleted) throw new AppError("not_found", "Resource not found", 404);
     return { resource, folder: null };
   }
   const folder = await getResourceFolderRow(db, workspaceId, folderId!);
@@ -170,42 +170,159 @@ export const listAssetShares = async (
   };
 };
 
+const findAssetShareForTarget = async (
+  db: DatabaseAdapter,
+  workspaceId: string,
+  input: { resourceId?: string; folderId?: string },
+): Promise<AssetShareRow | null> => db.prepare(
+  `SELECT ${assetShareColumns} FROM asset_shares sh
+   WHERE sh.workspace_id = ?
+     AND ((sh.resource_id IS NOT NULL AND sh.resource_id = ?)
+       OR (sh.folder_id IS NOT NULL AND sh.folder_id = ?))
+   LIMIT 1`,
+).bind(workspaceId, input.resourceId ?? "", input.folderId ?? "").first<AssetShareRow>();
+
+const findCurrentAssetShareForTarget = async (
+  db: DatabaseAdapter,
+  workspaceId: string,
+  input: { resourceId?: string; folderId?: string },
+): Promise<AssetShareRow | null> => {
+  if (input.resourceId) {
+    return db.prepare(
+      `SELECT ${assetShareColumns} FROM asset_shares sh
+       INNER JOIN resources r
+         ON r.id = sh.resource_id
+        AND r.workspace_id = sh.workspace_id
+        AND r.is_deleted = 0
+       WHERE sh.workspace_id = ? AND sh.resource_id = ?
+       LIMIT 1`,
+    ).bind(workspaceId, input.resourceId).first<AssetShareRow>();
+  }
+  if (input.folderId) {
+    return db.prepare(
+      `SELECT ${assetShareColumns} FROM asset_shares sh
+       INNER JOIN resource_folders f
+         ON f.id = sh.folder_id
+        AND f.workspace_id = sh.workspace_id
+        AND f.deleted_at IS NULL
+       WHERE sh.workspace_id = ? AND sh.folder_id = ?
+       LIMIT 1`,
+    ).bind(workspaceId, input.folderId).first<AssetShareRow>();
+  }
+  return null;
+};
+
+const readManagedAssetShare = async (
+  row: AssetShareRow,
+  context: AppContext,
+): Promise<AssetShare> => {
+  const password = row.password_hash
+    ? await readSharePassword(row.password_encrypted, row.token, context.env, row.password_hash)
+    : undefined;
+  return { ...mapAssetShare(row), ...(password ? { password } : {}) };
+};
+
+const readAssetShareAfterUniqueConflict = async (
+  row: AssetShareRow | null,
+  context: AppContext,
+  input: { resourceId?: string; folderId?: string; createOnly?: boolean },
+): Promise<AssetShareRow | null> => {
+  const shareId = row?.id;
+  if (!shareId) return null;
+  const db = context.env.storage.db;
+  const workspaceId = context.get("auth").workspaceId;
+  const current = input.resourceId
+    ? await db.prepare(
+      `SELECT ${assetShareColumns} FROM asset_shares sh
+       INNER JOIN resources r
+         ON r.id = sh.resource_id
+        AND r.workspace_id = sh.workspace_id
+        AND r.is_deleted = 0
+       WHERE sh.workspace_id = ? AND sh.resource_id = ? AND sh.id <> ?
+       LIMIT 1`,
+    ).bind(workspaceId, input.resourceId, shareId).first<AssetShareRow>()
+    : input.folderId
+      ? await db.prepare(
+        `SELECT ${assetShareColumns} FROM asset_shares sh
+         INNER JOIN resource_folders f
+           ON f.id = sh.folder_id
+          AND f.workspace_id = sh.workspace_id
+          AND f.deleted_at IS NULL
+         WHERE sh.workspace_id = ? AND sh.folder_id = ? AND sh.id <> ?
+         LIMIT 1`,
+      ).bind(workspaceId, input.folderId, shareId).first<AssetShareRow>()
+      : null;
+  if (!current) return null;
+  return input.createOnly && current.id === shareId ? null : current;
+};
+
 export const createAssetShare = async (
   context: AppContext,
-  input: { resourceId?: string; folderId?: string; codeLength?: number; trackViews?: boolean },
-): Promise<AssetShare> => {
+  input: { resourceId?: string; folderId?: string; createOnly?: boolean; codeLength?: number; trackViews?: boolean },
+): Promise<AssetShare | null> => {
   const db = context.env.storage.db;
   const workspaceId = context.get("auth").workspaceId;
   const target = await requireTarget(db, workspaceId, input.resourceId, input.folderId);
-  const existing = await db.prepare(
-    `SELECT ${assetShareColumns} FROM asset_shares sh
-     WHERE sh.workspace_id = ?
-       AND ((sh.resource_id IS NOT NULL AND sh.resource_id = ?)
-         OR (sh.folder_id IS NOT NULL AND sh.folder_id = ?))
-     LIMIT 1`,
-  ).bind(workspaceId, input.resourceId ?? "", input.folderId ?? "").first<AssetShareRow>();
-  if (existing) return mapAssetShare(existing);
+  const existing = await findAssetShareForTarget(db, workspaceId, input);
+  if (existing) {
+    const current = await findCurrentAssetShareForTarget(db, workspaceId, input);
+    if (current) {
+      if (input.createOnly) return null;
+      return readManagedAssetShare(current, context);
+    }
+  }
 
   const now = isoNow();
-  const id = createId("ash");
+  const id = existing?.id ?? createId("ash");
   const token = randomToken(32);
   const publicCode = await createUniqueAssetShareCode(db, input.codeLength);
-  await db.prepare(
-    `INSERT INTO asset_shares (
-       id, workspace_id, resource_id, folder_id, token, public_code, track_views, created_by, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).bind(
-    id,
-    workspaceId,
-    target.resource?.id ?? null,
-    target.folder?.id ?? null,
-    token,
-    publicCode,
-    Number(input.trackViews ?? false),
-    context.get("auth").actorId,
-    now,
-    now,
-  ).run();
+  try {
+    if (existing) {
+      await db.prepare(
+        `UPDATE asset_shares SET
+           resource_id = ?, folder_id = ?, token = ?, public_code = ?, created_by = ?,
+           password_hash = NULL, password_encrypted = NULL,
+           unlock_failed_count = 0, unlock_window_started_at = NULL, unlock_blocked_until = NULL,
+           expires_at = NULL, view_count = 0, last_viewed_at = NULL, track_views = ?, created_at = ?, updated_at = ?
+         WHERE id = ? AND workspace_id = ?`,
+      ).bind(
+        target.resource?.id ?? null,
+        target.folder?.id ?? null,
+        token,
+        publicCode,
+        context.get("auth").actorId,
+        Number(input.trackViews ?? false),
+        now,
+        now,
+        id,
+        workspaceId,
+      ).run();
+    } else {
+      await db.prepare(
+        `INSERT INTO asset_shares (
+           id, workspace_id, resource_id, folder_id, token, public_code, track_views, created_by, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(
+        id,
+        workspaceId,
+        target.resource?.id ?? null,
+        target.folder?.id ?? null,
+        token,
+        publicCode,
+        Number(input.trackViews ?? false),
+        context.get("auth").actorId,
+        now,
+        now,
+      ).run();
+    }
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    if (errorMessage.includes("UNIQUE")) {
+      const current = await readAssetShareAfterUniqueConflict(existing, context, input);
+      if (current) return readManagedAssetShare(current, context);
+    }
+    throw error;
+  }
   const row = await getAssetShare(db, workspaceId, id);
   if (!row) throw new AppError("internal_error", "Failed to create asset share.", 500);
   return mapAssetShare(row);
@@ -225,10 +342,19 @@ export const getAssetShareForManagement = async (
 ): Promise<AssetShare> => {
   const row = await getAssetShare(context.env.storage.db, context.get("auth").workspaceId, shareId);
   if (!row) throw new AppError("not_found", "Asset share not found", 404);
-  const password = row.password_hash
-    ? await readSharePassword(row.password_encrypted, row.token, context.env, row.password_hash)
-    : undefined;
-  return { ...mapAssetShare(row), ...(password ? { password } : {}) };
+  return readManagedAssetShare(row, context);
+};
+
+export const getAssetShareForTarget = async (
+  context: AppContext,
+  input: { resourceId?: string; folderId?: string },
+): Promise<AssetShare | null> => {
+  const existing = await findCurrentAssetShareForTarget(
+    context.env.storage.db,
+    context.get("auth").workspaceId,
+    input,
+  );
+  return existing ? readManagedAssetShare(existing, context) : null;
 };
 
 export const getAssetShareByCode = async (

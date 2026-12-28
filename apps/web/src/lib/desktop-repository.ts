@@ -431,6 +431,7 @@ export const createDesktopRepository = (): EdgeEverRepository => ({
   },
   listAssetShares: (offset, limit) => api.listAssetShares(offset, limit),
   getAssetShare: (shareId) => api.getAssetShare(shareId),
+  getAssetShareForTarget: (input) => api.getAssetShareForTarget(input),
   createAssetShare: (input) => api.createAssetShare(input),
   updateAssetShare: (shareId, input) => api.updateAssetShare(shareId, input),
   revokeAssetShare: (shareId) => api.revokeAssetShare(shareId),

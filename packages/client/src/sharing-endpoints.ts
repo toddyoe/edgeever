@@ -382,7 +382,22 @@ export const createSharingEndpoints = (transport: ReturnType<typeof createReques
     getAssetShare: (shareId: string) =>
       request<{ share: AssetShare }>(`/api/v1/assets/shares/${encodeURIComponent(shareId)}`),
 
-    createAssetShare: (input: { resourceId?: string; folderId?: string; codeLength?: number; trackViews?: boolean }) =>
+    getAssetShareForTarget: (input: { resourceId?: string; folderId?: string }) => {
+      const query = new URLSearchParams(input.resourceId ? {
+        resourceId: input.resourceId,
+      } : {
+        folderId: input.folderId ?? "",
+      });
+      return request<{ share: AssetShare | null }>(`/api/v1/assets/shares/target?${query}`);
+    },
+
+    createAssetShare: (input: {
+      resourceId?: string;
+      folderId?: string;
+      createOnly?: boolean;
+      codeLength?: number;
+      trackViews?: boolean;
+    }) =>
       request<{ share: AssetShare }>("/api/v1/assets/shares", {
         method: "POST",
         body: JSON.stringify(input),

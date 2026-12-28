@@ -47,13 +47,12 @@ export type AssetShareRepository = Pick<
   EdgeEverRepository,
   | "listAssetShares"
   | "getAssetShare"
+  | "getAssetShareForTarget"
   | "createAssetShare"
   | "updateAssetShare"
   | "revokeAssetShare"
   | "listResourceFolderItems"
 >;
-
-type AssetShareList = Awaited<ReturnType<AssetShareRepository["listAssetShares"]>>;
 
 export const getAssetShareTargetKey = (target: AssetShareTarget) =>
   target.resourceId ? `resource:${target.resourceId}` : `folder:${target.folderId}`;
@@ -111,20 +110,21 @@ export const AssetShareDialog = ({
     ? activeTargetKey
     : resolvedTargets[0] ? getAssetShareTargetKey(resolvedTargets[0]) : "";
   const activeTarget = resolvedTargets.find((item) => getAssetShareTargetKey(item) === selectedTargetKey) ?? null;
+  const lookupTarget = isBatch ? resolvedTargets[0] ?? null : activeTarget;
   const targetResourceId = activeTarget?.resourceId ?? null;
-  const targetFolderId = activeTarget?.folderId ?? null;
-  const queryKey = ["asset-shares", targetResourceId, targetFolderId];
+  const lookupQueryKey = ["asset-share-target", lookupTarget?.resourceId ?? null, lookupTarget?.folderId ?? null];
   const sharesQuery = useQuery({
-    queryKey,
-    queryFn: () => repository.listAssetShares(0, 100),
-    enabled: open && activeTab === "public" && Boolean(activeTarget) && !demoMode,
+    queryKey: lookupQueryKey,
+    queryFn: () => lookupTarget
+      ? repository.getAssetShareForTarget(createTargetInput(lookupTarget))
+      : Promise.resolve({ share: null }),
+    enabled: open && activeTab === "public" && Boolean(lookupTarget) && !demoMode,
     retry: false,
     refetchOnMount: "always",
   });
-  const listedShare = sharesQuery.data?.shares.find((item) => (
-    targetResourceId ? item.resourceId === targetResourceId : item.folderId === targetFolderId
-  )) ?? null;
-  const share = batchShares[selectedTargetKey] ?? listedShare;
+  const share = batchShares[selectedTargetKey]
+    ?? (lookupTarget === activeTarget ? sharesQuery.data?.share : null)
+    ?? null;
   const shareDetailQuery = useQuery({
     queryKey: ["asset-share", share?.id],
     queryFn: () => repository.getAssetShare(share!.id),
@@ -140,11 +140,20 @@ export const AssetShareDialog = ({
       const prepared: Record<string, AssetShare> = {};
       for (const item of resolvedTargets) {
         const key = getAssetShareTargetKey(item);
-        let created = (await repository.createAssetShare({
-          ...createTargetInput(item),
-          codeLength,
-          trackViews,
-        })).share;
+        let created: AssetShare;
+        try {
+          created = (await repository.createAssetShare({
+            ...createTargetInput(item),
+            createOnly: true,
+            codeLength,
+            trackViews,
+          })).share;
+        } catch (error) {
+          if (!(error instanceof ApiRequestError) || error.code !== "asset_share_already_exists") throw error;
+          const existing = (await repository.getAssetShareForTarget(createTargetInput(item))).share;
+          if (!existing) throw error;
+          created = existing;
+        }
         if (created.passwordProtected) {
           created = (await repository.getAssetShare(created.id)).share;
         }
@@ -157,6 +166,10 @@ export const AssetShareDialog = ({
       setBatchView("manage");
       for (const preparedShare of Object.values(prepared)) {
         queryClient.setQueryData(["asset-share", preparedShare.id], { share: preparedShare });
+        queryClient.setQueryData(
+          ["asset-share-target", preparedShare.resourceId, preparedShare.folderId],
+          { share: preparedShare },
+        );
       }
       void queryClient.invalidateQueries({ queryKey: ["asset-shares"] });
     },
@@ -173,6 +186,7 @@ export const AssetShareDialog = ({
           : undefined;
         return { share: updated.passwordProtected && password ? { ...updated, password } : updated };
       });
+      queryClient.setQueryData(["asset-share-target", updated.resourceId, updated.folderId], { share: updated });
       void queryClient.invalidateQueries({ queryKey: ["asset-shares"] });
     },
   });
@@ -185,10 +199,7 @@ export const AssetShareDialog = ({
         delete next[selectedTargetKey];
         return next;
       });
-      queryClient.setQueryData<AssetShareList>(queryKey, (current) => current ? {
-        ...current,
-        shares: current.shares.filter((item) => item.id !== revokedShareId),
-      } : current);
+      queryClient.setQueryData(["asset-share-target", share!.resourceId, share!.folderId], { share: null });
       queryClient.removeQueries({ queryKey: ["asset-share", revokedShareId] });
       void queryClient.invalidateQueries({ queryKey: ["asset-shares"] });
       if (!isBatch) onOpenChange(false);
@@ -230,9 +241,7 @@ export const AssetShareDialog = ({
   const preparedShares = resolvedTargets
     .map((item) => {
       const key = getAssetShareTargetKey(item);
-      const existing = sharesQuery.data?.shares.find((candidate) => (
-        item.resourceId ? candidate.resourceId === item.resourceId : candidate.folderId === item.folderId
-      ));
+      const existing = key === selectedTargetKey ? sharesQuery.data?.share : undefined;
       return { target: item, share: batchShares[key] ?? existing };
     })
     .filter((item): item is { target: AssetShareTarget; share: AssetShare } => Boolean(item.share));
@@ -240,7 +249,7 @@ export const AssetShareDialog = ({
   const preparedShareKeys = new Set(preparedShares.map(({ target }) => getAssetShareTargetKey(target)));
   const showPublicOverview = activeTab === "public"
     && !demoMode
-    && (isBatch ? batchView === "overview" : sharesQuery.isSuccess && !share);
+    && ((isBatch ? batchView === "overview" : !sharesQuery.isPending && !share) || sharesQuery.isError);
 
   const copyLink = async () => {
     if (!shareUrl) return;
@@ -413,11 +422,7 @@ export const AssetShareDialog = ({
           <p className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs leading-5 text-slate-600" role="status">
             {t("sharing.demoDisabled")}
           </p>
-        ) : showPublicOverview || (isBatch && batchView === "manage") ? null : sharesQuery.isLoading ? (
-          <div className="flex min-h-24 items-center justify-center text-slate-500" role="status">
-            <LoaderCircle className="h-5 w-5 animate-spin" />
-          </div>
-        ) : share ? (
+        ) : showPublicOverview || (isBatch && batchView === "manage") ? null : share ? (
           <div className="space-y-3">
             <ShareDialogCard
               title={t("sharing.publicLinkTitle")}

@@ -11,6 +11,7 @@ import type { AppContext, AppEnv } from "./api-context";
 import { AppError } from "./app-error";
 import {
   createAssetShare,
+  getAssetShareForTarget,
   getAssetShareForManagement,
   getAssetShareByCode,
   getPublicAssetResource,
@@ -78,6 +79,19 @@ export const registerAssetShareRoutes = (app: Hono<AppEnv>) => {
     return c.json(result);
   });
 
+  app.get("/api/v1/assets/shares/target", async (c) => {
+    const denied = requireUser(c);
+    if (denied) return denied;
+    const resourceId = c.req.query("resourceId")?.trim();
+    const folderId = c.req.query("folderId")?.trim();
+    if (Boolean(resourceId) === Boolean(folderId)) {
+      return apiError(c, "invalid_asset_share_target", "Exactly one resource or folder is required.", 400);
+    }
+    const share = await getAssetShareForTarget(c, { resourceId, folderId });
+    c.header("Cache-Control", "private, no-store");
+    return c.json({ share });
+  });
+
   app.get("/api/v1/assets/shares/:id", async (c) => {
     const denied = requireUser(c);
     if (denied) return denied;
@@ -101,6 +115,7 @@ export const registerAssetShareRoutes = (app: Hono<AppEnv>) => {
       }
       try {
         const share = await createAssetShare(c, c.req.valid("json"));
+        if (!share) return apiError(c, "asset_share_already_exists", "Asset is already publicly shared.", 409);
         c.header("Cache-Control", "private, no-store");
         return c.json({ share }, 201);
       } catch (error) {

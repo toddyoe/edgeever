@@ -54,7 +54,7 @@ describe("Internal share UI integration", () => {
     expect(assetDialogSource).toContain("batchCreateAll");
     expect(assetDialogSource).toContain("batchPending");
     expect(assetDialogSource).toContain("showPublicOverview");
-    expect(assetDialogSource).toContain('(isBatch ? batchView === "overview" : sharesQuery.isSuccess && !share)');
+    expect(assetDialogSource).toContain('(isBatch ? batchView === "overview" : !sharesQuery.isPending && !share) || sharesQuery.isError');
     expect(assetDialogSource).toContain('t("assets.selectedCount"');
     expect(assetDialogSource).not.toContain('t("assets.selected",');
     expect(assetDialogSource).toContain('setBatchView("manage")');
