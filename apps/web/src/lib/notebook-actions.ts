@@ -1,9 +1,9 @@
-import { Copy, Eye, EyeOff, FileUp, Palette, Pencil, Plus, Share2, Trash2, type LucideIcon } from "lucide-react";
+import { Copy, Eye, EyeOff, FileDown, FileUp, Palette, Pencil, Plus, Share2, Trash2, type LucideIcon } from "lucide-react";
 import type { Notebook } from "@edgeever/shared";
 import type { NotebookNode } from "@/lib/app-helpers";
 
 export type NotebookActionItem = {
-  id: "new-child" | "import-markdown" | "rename" | "copy-id" | "appearance" | "toggle-all-notes" | "share" | "delete";
+  id: "new-child" | "import-markdown" | "export-markdown" | "rename" | "copy-id" | "appearance" | "toggle-all-notes" | "share" | "delete";
   label: string;
   icon: LucideIcon;
   /** Desktop menus only added `shrink-0` to the icons that needed it. */
@@ -27,6 +27,7 @@ export const buildNotebookActions = ({
   t,
   onCreateNotebook,
   onImportMarkdown,
+  onExportMarkdown,
   onRenameNotebook,
   onCopyNotebookId,
   onEditNotebookAppearance,
@@ -38,6 +39,7 @@ export const buildNotebookActions = ({
   t: Translate;
   onCreateNotebook: (parentId?: string | null) => void;
   onImportMarkdown: (notebookId: string) => void;
+  onExportMarkdown?: () => void;
   onRenameNotebook: (notebook: Notebook) => void;
   onCopyNotebookId: (notebookId: string) => void;
   onEditNotebookAppearance: (notebook: Notebook) => void;
@@ -60,6 +62,14 @@ export const buildNotebookActions = ({
       icon: FileUp,
       onSelect: () => onImportMarkdown(node.id),
     },
+    ...(onExportMarkdown
+      ? [{
+          id: "export-markdown" as const,
+          label: t("editor.exportMarkdown"),
+          icon: FileDown,
+          onSelect: onExportMarkdown,
+        }]
+      : []),
     {
       id: "rename",
       label: t("notebookTree.rename"),

@@ -95,6 +95,7 @@ export const writeMarkdownExport = async (
       const resourcesByMemo = new Map<string, Resource[]>();
 
       for (const resource of page.resources) {
+        if (!resource.memoId) continue;
         const resources = resourcesByMemo.get(resource.memoId) ?? [];
         resources.push(resource);
         resourcesByMemo.set(resource.memoId, resources);
@@ -112,56 +113,36 @@ export const writeMarkdownExport = async (
         const usedResourceNames = new Set<string>();
         let markdown = memo.contentMarkdown;
 
-      chunks.push(new Uint8Array(data).buffer);
-      if (final) {
-        resolve(new Blob(chunks, { type: ZIP_MIME_TYPE }));
-      }
-    });
-
-    void (async () => {
-      try {
-        let offset = 0;
-        let cursor: string | undefined;
-        let completed = 0;
-        let total = 0;
-
-        while (true) {
-          const page = await source.getPage(offset, EXPORT_PAGE_SIZE, cursor);
-          total = page.totalCount ?? Math.max(total, completed + page.memos.length);
-          onProgress?.({ completed, total });
-          const resourcesByMemo = new Map<string, Resource[]>();
-
-          for (const resource of page.resources) {
-            if (!resource.memoId) continue;
-            const resources = resourcesByMemo.get(resource.memoId) ?? [];
-            resources.push(resource);
-            resourcesByMemo.set(resource.memoId, resources);
-          }
-
-          for (const memo of page.memos) {
-            const notebookPath = notebookPaths.get(memo.notebookId) ?? "Unfiled";
-            const usedMemoNames = memoNamesByNotebook.get(notebookPath) ?? new Set<string>();
-            memoNamesByNotebook.set(notebookPath, usedMemoNames);
-            const memoStem = uniqueExportName(
-              sanitizeExportPathSegment(memo.title?.trim() || "Untitled note", "Untitled note"),
-              usedMemoNames
-            );
-            const assetDirectory = `${memoStem}.assets`;
-            const usedResourceNames = new Set<string>();
-            let markdown = memo.contentMarkdown;
-
-            for (const resource of resourcesByMemo.get(memo.id) ?? []) {
-              const fallbackName = `${resource.kind}-${resource.id}.${getExportResourceExtension(resource)}`;
-              const resourceName = uniqueExportName(
-                sanitizeExportPathSegment(resource.filename || fallbackName, fallbackName),
-                usedResourceNames
-              );
-              const relativePath = `${assetDirectory}/${resourceName}`;
-              const blob = await source.getResourceBlob(resource.url);
-              const file = new ZipPassThrough(`${notebookPath}/${relativePath}`);
-              zip.add(file);
-              file.push(new Uint8Array(await blob.arrayBuffer()), true);
-              markdown = replaceExportResourceUrl(markdown, resource.url, relativePath);
+        for (const resource of resourcesByMemo.get(memo.id) ?? []) {
+          const fallbackName = `${resource.kind}-${resource.id}.${getExportResourceExtension(resource)}`;
+          const resourceName = uniqueExportName(
+            sanitizeExportPathSegment(resource.filename || fallbackName, fallbackName),
+            usedResourceNames
+          );
+          const relativePath = `${assetDirectory}/${resourceName}`;
+          const file = new ZipPassThrough(`${notebookPath}/${relativePath}`);
+          add(file);
+          if ("getResourceResponse" in source) {
+            markdown = markdown.replaceAll(new URL(resource.url, source.resourceOrigin).href, resource.url);
+            const response = await source.getResourceResponse(resource.url);
+            if (!response.body) throw new Error("Missing resource body");
+            const reader = response.body.getReader();
+            const digest = resource.sha256 ? sha256.create() : undefined;
+            let size = 0;
+            try {
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                size += value.byteLength;
+                digest?.update(value);
+                file.push(value);
+                await flush();
+              }
+              if (size !== resource.byteSize) throw new Error("Incomplete resource");
+              if (digest && bytesToHex(digest.digest()) !== resource.sha256?.toLowerCase()) throw new Error("Resource checksum mismatch");
+              file.push(new Uint8Array(), true);
+            } finally {
+              await reader.cancel().catch(() => {});
             }
           } else {
             const blob = await source.getResourceBlob(resource.url);

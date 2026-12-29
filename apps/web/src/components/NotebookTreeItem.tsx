@@ -90,6 +90,7 @@ export const NotebookTreeItem = ({
     t,
     onCreateNotebook,
     onImportMarkdown,
+    onExportMarkdown: () => void markdownExport.start(),
     onRenameNotebook,
     onCopyNotebookId,
     onEditNotebookAppearance,
@@ -99,7 +100,7 @@ export const NotebookTreeItem = ({
   });
   const [dropPosition, setDropPosition] = useState<NotebookDropPosition | null>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
-  const actionsTriggerRef = useRef<HTMLButtonElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
   const expandTimerRef = useRef<number | null>(null);
 
   const clearExpandTimer = () => {
@@ -112,6 +113,21 @@ export const NotebookTreeItem = ({
   };
 
   useEffect(() => () => clearExpandTimer(), []);
+
+  useEffect(() => {
+    if (!actionsOpen) {
+      return;
+    }
+
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (!actionsRef.current?.contains(event.target as Node)) {
+        setActionsOpen(false);
+      }
+    };
+
+    document.addEventListener("pointerdown", closeOnOutsidePointer);
+    return () => document.removeEventListener("pointerdown", closeOnOutsidePointer);
+  }, [actionsOpen]);
 
   useEffect(() => {
     if (!expandSiblingsRequest || expandSiblingsRequest.parentId !== node.parentId || !hasChildren) {
@@ -311,7 +327,6 @@ export const NotebookTreeItem = ({
             <div ref={actionsRef} className="relative shrink-0">
                 <Tooltip><TooltipTrigger asChild>
                   <button
-                    ref={actionsTriggerRef}
                     className={cn(
                       "edgeever-reveal-on-touch h-6 w-6 items-center justify-center rounded-md transition-colors duration-150",
                       directlyShared || actionsOpen ? "flex" : "hidden group-focus-within:flex group-hover:flex",
@@ -322,6 +337,7 @@ export const NotebookTreeItem = ({
                     aria-expanded={actionsOpen}
                     onClick={(event) => {
                       event.stopPropagation();
+                      setActionsOpen((openValue) => !openValue);
                     }}
                   >
                     <MoreHorizontal className="h-3.5 w-3.5" />

@@ -34,6 +34,7 @@ import {
   type Pane,
 } from "@/lib/app-helpers";
 import { api } from "@/lib/api";
+import type { usePinnedTags } from "@/lib/pinned-tags";
 import type { EdgeEverRepository } from "@/lib/repository";
 import { cn } from "@/lib/utils";
 import { NotebookPane } from "@/lib/workspace-panes";
