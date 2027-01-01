@@ -1,0 +1,100 @@
+name: Mirror Upstream Code
+
+on:
+  schedule:
+    - cron: "20 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mirror-edgeever
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    if: github.repository != 'wzdnzd/edgeever'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TARGET_REPOSITORY: wzdnzd/edgeever
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Prepare linear candidate
+        id: prepare
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.fork')" = "true"
+
+          original="$(git rev-parse HEAD)"
+          git fetch --no-tags \
+            "https://github.com/${TARGET_REPOSITORY}.git" main
+          target="$(git rev-parse FETCH_HEAD)"
+
+          # 产品树已一致，且已挂在目标提交之后，直接结束
+          if git merge-base --is-ancestor "$target" "$original" &&
+             git diff --quiet "$target" "$original" -- \
+               . ':(exclude).github/workflows/**'; then
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # 使用上游完整树，但保留下游全部 workflow
+          git read-tree "$target"
+          git restore --source="$original" --staged -- .github/workflows
+          tree="$(git write-tree)"
+
+          if [ "$tree" = "$(git rev-parse "${target}^{tree}")" ]; then
+            candidate="$target"
+          else
+            candidate="$(
+              git -c user.name='edgeever-mirror[bot]' \
+                  -c user.email='edgeever-mirror[bot]@users.noreply.github.com' \
+                  commit-tree "$tree" -p "$target" \
+                  -m "chore: track ${TARGET_REPOSITORY}@${target:0:12}"
+            )"
+          fi
+
+          # 校验：目标为祖先；除 workflow 外完全一致；workflow 相对旧 main 未变化
+          git merge-base --is-ancestor "$target" "$candidate"
+          git diff --quiet "$target" "$candidate" -- \
+            . ':(exclude).github/workflows/**'
+          git diff --quiet "$original" "$candidate" -- .github/workflows
+
+          {
+            echo "original=${original}"
+            echo "target=${target}"
+            echo "candidate=${candidate}"
+            echo "updated=true"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Publish with lease
+        if: steps.prepare.outputs.updated == 'true'
+        shell: bash
+        env:
+          ORIGINAL: ${{ steps.prepare.outputs.original }}
+          TARGET: ${{ steps.prepare.outputs.target }}
+          CANDIDATE: ${{ steps.prepare.outputs.candidate }}
+        run: |
+          set -euo pipefail
+
+          test "$(git ls-remote \
+            "https://github.com/${TARGET_REPOSITORY}.git" \
+            refs/heads/main | awk 'NR==1{print $1}')" = "$TARGET"
+          test "$(git ls-remote origin refs/heads/main \
+            | awk 'NR==1{print $1}')" = "$ORIGINAL"
+
+          git push \
+            --force-with-lease="refs/heads/main:${ORIGINAL}" \
+            origin "${CANDIDATE}:refs/heads/main"
+
+          test "$(git ls-remote origin refs/heads/main \
+            | awk 'NR==1{print $1}')" = "$CANDIDATE"
