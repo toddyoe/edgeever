@@ -1454,6 +1454,62 @@ describe("attachment library service", () => {
       .toEqual({ view_count: 1 });
   });
 
+  test("hides public asset share locations unless explicitly enabled", async () => {
+    const { context, sqlite } = createFixture();
+    const parent = await createResourceFolder(context(), {
+      parentId: "rf_root_ws_assets",
+      name: "Private parent",
+    });
+    const folder = await createResourceFolder(context(), { parentId: parent.id, name: "Published" });
+    const child = await createResourceFolder(context(), { parentId: folder.id, name: "Child" });
+    const resource = await createTextResource(context(), {
+      folderId: child.id,
+      filename: "shared.txt",
+      bytes: new TextEncoder().encode("shared"),
+    });
+
+    const hiddenResource = await createAssetShare(context(), { resourceId: resource.id });
+    expect(hiddenResource?.showLocation).toBe(false);
+    expect(sqlite.query("SELECT show_location FROM asset_shares WHERE id = ?").get(hiddenResource.id))
+      .toEqual({ show_location: 0 });
+    const hiddenResourcePage = await getPublicAssetShare(context().env.storage.db, hiddenResource.code);
+    expect(hiddenResourcePage.path).toEqual([]);
+    expect(hiddenResourcePage.resources[0].folderPath).toEqual([]);
+
+    expect((await updateAssetShare(context(), hiddenResource.id, { showLocation: true })).showLocation)
+      .toBe(true);
+    sqlite.query("UPDATE asset_shares SET show_location = 0 WHERE id = ?").run(hiddenResource.id);
+    expect((await createAssetShare(context(), { resourceId: resource.id }))?.showLocation).toBe(false);
+    expect(sqlite.query("SELECT show_location FROM asset_shares WHERE id = ?").get(hiddenResource.id))
+      .toEqual({ show_location: 0 });
+
+    const visibleResourceData = await createTextResource(context(), {
+      folderId: child.id,
+      filename: "visible.txt",
+      bytes: new TextEncoder().encode("visible"),
+    });
+    const visibleResource = await createAssetShare(context(), {
+      resourceId: visibleResourceData.id,
+      showLocation: true,
+    });
+    expect(visibleResource.showLocation).toBe(true);
+    expect((await getPublicAssetShare(context().env.storage.db, visibleResource.code)).path
+      .map((segment) => segment.name)).toEqual(["Attachments", "Private parent", "Published", "Child"]);
+
+    sqlite.query("DELETE FROM asset_shares WHERE resource_id = ?").run(resource.id);
+    const hiddenFolder = await createAssetShare(context(), { folderId: folder.id });
+    expect(hiddenFolder?.showLocation).toBe(false);
+    const hiddenFolderPage = await getPublicAssetShare(context().env.storage.db, hiddenFolder.code);
+    expect(hiddenFolderPage.path).toEqual([]);
+    expect(hiddenFolderPage.folders.map((item) => item.name)).toEqual(["Child"]);
+    expect(hiddenFolderPage.resources.length).toBeGreaterThan(0);
+    expect(hiddenFolderPage.resources.every((item) => item.folderPath.length === 0)).toBe(true);
+
+    sqlite.query("UPDATE asset_shares SET show_location = 1 WHERE id = ?").run(hiddenFolder.id);
+    expect((await getPublicAssetShare(context().env.storage.db, hiddenFolder.code)).path
+      .map((segment) => segment.name)).toEqual(["Attachments", "Private parent", "Published"]);
+  });
+
   test("keeps legacy short codes readable while rejecting them for new addresses", async () => {
     const { context, sqlite, storage, userAuth } = createFixture();
     const resource = await createTextResource(context(), {

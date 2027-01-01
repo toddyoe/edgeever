@@ -23,4 +23,12 @@ describe("AssetShareDialog target lookup", () => {
     expect(source).toContain('error.code !== "asset_share_already_exists"');
     expect(source).toContain("repository.getAssetShareForTarget(createTargetInput(item))");
   });
+
+  test("defaults public link locations to hidden and exposes the setting for management", () => {
+    expect(source).toContain("const [showLocation, setShowLocation] = useState(false);");
+    expect(source).toContain("setShowLocation(false);");
+    expect(source).toContain("showLocation,\n          })).share;");
+    expect(source).toContain('t("sharing.locationVisibility")');
+    expect(source).toContain('updateMutation.mutate({ showLocation: enabled })');
+  });
 });

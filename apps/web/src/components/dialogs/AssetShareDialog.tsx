@@ -10,6 +10,8 @@ import {
   Globe,
   LoaderCircle,
   LockKeyhole,
+  MapPin,
+  MapPinOff,
   Share2,
   Trash2,
 } from "lucide-react";
@@ -100,6 +102,7 @@ export const AssetShareDialog = ({
   const [batchShares, setBatchShares] = useState<Record<string, AssetShare>>({});
   const [codeLength, setCodeLength] = useState(ASSET_SHARE_CODE_DEFAULT_LENGTH);
   const [trackViews, setTrackViews] = useState(false);
+  const [showLocation, setShowLocation] = useState(false);
   const resolvedTargets = useMemo(
     () => targets?.length ? targets : target ? [target] : [],
     [target, targets],
@@ -147,6 +150,7 @@ export const AssetShareDialog = ({
             createOnly: true,
             codeLength,
             trackViews,
+            showLocation,
           })).share;
         } catch (error) {
           if (!(error instanceof ApiRequestError) || error.code !== "asset_share_already_exists") throw error;
@@ -175,7 +179,7 @@ export const AssetShareDialog = ({
     },
   });
   const updateMutation = useMutation({
-    mutationFn: (input: { passwordProtected?: boolean; password?: string; code?: string | null; expiresAt?: string | null; trackViews?: boolean }) =>
+    mutationFn: (input: { passwordProtected?: boolean; password?: string; code?: string | null; expiresAt?: string | null; trackViews?: boolean; showLocation?: boolean }) =>
       repository.updateAssetShare(share!.id, input),
     onSuccess: ({ share: updated }, input) => {
       setBatchShares((current) => ({ ...current, [selectedTargetKey]: updated }));
@@ -220,6 +224,7 @@ export const AssetShareDialog = ({
     setBatchShares({});
     setCodeLength(ASSET_SHARE_CODE_DEFAULT_LENGTH);
     setTrackViews(false);
+    setShowLocation(false);
     revokeConfirm.reset();
     createAllMutation.reset();
     updateMutation.reset();
@@ -340,6 +345,14 @@ export const AssetShareDialog = ({
                   checked={trackViews}
                   disabled={busy || demoMode}
                   onCheckedChange={setTrackViews}
+                />
+                <ShareDialogSettingSwitch
+                  icon={showLocation ? <MapPin className="h-4 w-4" /> : <MapPinOff className="h-4 w-4" />}
+                  label={t("sharing.locationVisibility")}
+                  hint={t("sharing.locationVisibilityHint")}
+                  checked={showLocation}
+                  disabled={busy || demoMode}
+                  onCheckedChange={setShowLocation}
                 />
               </div>
             ) : null}
@@ -520,6 +533,15 @@ export const AssetShareDialog = ({
                 trackViews={shareTrackViews}
                 viewCount={effectiveShare?.viewCount ?? share.viewCount}
                 lastViewedAt={effectiveShare?.lastViewedAt ?? share.lastViewedAt}
+              />
+              <div className="h-px bg-slate-100" />
+              <ShareDialogSettingSwitch
+                icon={share.showLocation ? <MapPin className="h-4 w-4" /> : <MapPinOff className="h-4 w-4" />}
+                label={t("sharing.locationVisibility")}
+                hint={t("sharing.locationVisibilityHint")}
+                checked={share.showLocation}
+                disabled={busy}
+                onCheckedChange={(enabled) => updateMutation.mutate({ showLocation: enabled })}
               />
             </ShareDialogCard>
 

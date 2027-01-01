@@ -132,8 +132,8 @@ export type EdgeEverRepository = {
   listAssetShares(offset?: number, limit?: number): Promise<{ shares: ManagedAssetShare[]; nextOffset: number | null }>;
   getAssetShare(shareId: string): Promise<{ share: AssetShare }>;
   getAssetShareForTarget(input: { resourceId?: string; folderId?: string }): Promise<{ share: AssetShare | null }>;
-  createAssetShare(input: { resourceId?: string; folderId?: string; createOnly?: boolean; codeLength?: number; trackViews?: boolean }): Promise<{ share: AssetShare }>;
-  updateAssetShare(shareId: string, input: { passwordProtected?: boolean; password?: string; code?: string | null; codeLength?: number; expiresAt?: string | null; trackViews?: boolean }): Promise<{ share: AssetShare }>;
+  createAssetShare(input: { resourceId?: string; folderId?: string; createOnly?: boolean; codeLength?: number; trackViews?: boolean; showLocation?: boolean }): Promise<{ share: AssetShare }>;
+  updateAssetShare(shareId: string, input: { passwordProtected?: boolean; password?: string; code?: string | null; codeLength?: number; expiresAt?: string | null; trackViews?: boolean; showLocation?: boolean }): Promise<{ share: AssetShare }>;
   revokeAssetShare(shareId: string): Promise<{ ok: true }>;
   renameAssetFile(resourceId: string, filename: string): Promise<{ resource: Resource }>;
   deleteAssetFile(resourceId: string): Promise<{ ok: true }>;

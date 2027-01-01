@@ -5,9 +5,20 @@ import {
   SHARE_PASSWORD_MAX_LENGTH,
   SHARE_PASSWORD_MIN_LENGTH,
 } from "./share-password.ts";
-import { AssetShareUpdateSchema, MemoShareUpdateSchema, NotebookShareUpdateSchema } from "./schemas.ts";
+import {
+  AssetShareCreateSchema,
+  AssetShareUpdateSchema,
+  MemoShareUpdateSchema,
+  NotebookShareUpdateSchema,
+} from "./schemas.ts";
 
 describe("share password rules", () => {
+  test("public attachment share locations default to hidden", () => {
+    expect(AssetShareCreateSchema.parse({ resourceId: "res_1" }).showLocation).toBe(false);
+    expect(AssetShareCreateSchema.parse({ folderId: "rf_1", showLocation: true }).showLocation).toBe(true);
+    expect(AssetShareUpdateSchema.parse({ showLocation: false }).showLocation).toBe(false);
+  });
+
   test("accepts the documented safe character set and length boundaries", () => {
     expect(SHARE_PASSWORD_MIN_LENGTH).toBe(4);
     expect(SHARE_PASSWORD_MAX_LENGTH).toBe(64);

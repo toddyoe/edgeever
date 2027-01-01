@@ -40,6 +40,7 @@ export type AssetShareRow = {
   view_count: number;
   last_viewed_at: string | null;
   track_views: number;
+  show_location: number;
   created_at: string;
   updated_at: string;
 };
@@ -52,7 +53,7 @@ type AssetShareTargetRow = AssetShareRow & {
 const assetShareColumns = `sh.id, sh.workspace_id, sh.resource_id, sh.folder_id, sh.token, sh.public_code,
   sh.created_by, sh.password_hash, sh.password_encrypted, sh.unlock_failed_count,
   sh.unlock_window_started_at, sh.unlock_blocked_until, sh.expires_at, sh.view_count,
-  sh.last_viewed_at, sh.track_views, sh.created_at, sh.updated_at`;
+  sh.last_viewed_at, sh.track_views, sh.show_location, sh.created_at, sh.updated_at`;
 
 const resourceSelect = `r.id, r.public_code, r.workspace_id, r.folder_id, r.memo_id, r.original_memo_id,
   r.bucket_name, r.object_key, r.storage_config_id, r.kind, r.asset_category, r.mime_type,
@@ -74,6 +75,7 @@ export const mapAssetShare = (row: AssetShareRow): AssetShare => ({
   viewCount: row.view_count ?? 0,
   lastViewedAt: row.last_viewed_at,
   trackViews: row.track_views === 1,
+  showLocation: row.show_location === 1,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
@@ -258,7 +260,7 @@ const readAssetShareAfterUniqueConflict = async (
 
 export const createAssetShare = async (
   context: AppContext,
-  input: { resourceId?: string; folderId?: string; createOnly?: boolean; codeLength?: number; trackViews?: boolean },
+  input: { resourceId?: string; folderId?: string; createOnly?: boolean; codeLength?: number; trackViews?: boolean; showLocation?: boolean },
 ): Promise<AssetShare | null> => {
   const db = context.env.storage.db;
   const workspaceId = context.get("auth").workspaceId;
@@ -283,7 +285,8 @@ export const createAssetShare = async (
            resource_id = ?, folder_id = ?, token = ?, public_code = ?, created_by = ?,
            password_hash = NULL, password_encrypted = NULL,
            unlock_failed_count = 0, unlock_window_started_at = NULL, unlock_blocked_until = NULL,
-           expires_at = NULL, view_count = 0, last_viewed_at = NULL, track_views = ?, created_at = ?, updated_at = ?
+           expires_at = NULL, view_count = 0, last_viewed_at = NULL, track_views = ?, show_location = ?,
+           created_at = ?, updated_at = ?
          WHERE id = ? AND workspace_id = ?`,
       ).bind(
         target.resource?.id ?? null,
@@ -292,6 +295,7 @@ export const createAssetShare = async (
         publicCode,
         context.get("auth").actorId,
         Number(input.trackViews ?? false),
+        Number(input.showLocation ?? false),
         now,
         now,
         id,
@@ -300,8 +304,9 @@ export const createAssetShare = async (
     } else {
       await db.prepare(
         `INSERT INTO asset_shares (
-           id, workspace_id, resource_id, folder_id, token, public_code, track_views, created_by, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           id, workspace_id, resource_id, folder_id, token, public_code, track_views, show_location,
+           created_by, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         id,
         workspaceId,
@@ -310,6 +315,7 @@ export const createAssetShare = async (
         token,
         publicCode,
         Number(input.trackViews ?? false),
+        Number(input.showLocation ?? false),
         context.get("auth").actorId,
         now,
         now,
@@ -374,7 +380,7 @@ export const getAssetShareByCode = async (
 export const updateAssetShare = async (
   context: AppContext,
   shareId: string,
-  input: { passwordProtected?: boolean; password?: string; code?: string | null; codeLength?: number; expiresAt?: string | null; trackViews?: boolean },
+  input: { passwordProtected?: boolean; password?: string; code?: string | null; codeLength?: number; expiresAt?: string | null; trackViews?: boolean; showLocation?: boolean },
 ): Promise<AssetShare> => {
   const db = context.env.storage.db;
   const workspaceId = context.get("auth").workspaceId;
@@ -413,7 +419,8 @@ export const updateAssetShare = async (
   const updateStatement = db.prepare(
     `UPDATE asset_shares
      SET password_hash = ?, password_encrypted = ?, public_code = ?, expires_at = ?,
-         track_views = ?, unlock_failed_count = 0, unlock_window_started_at = NULL, unlock_blocked_until = NULL,
+         track_views = ?, show_location = ?, unlock_failed_count = 0,
+         unlock_window_started_at = NULL, unlock_blocked_until = NULL,
          updated_at = ?
      WHERE id = ? AND workspace_id = ?`,
   );
@@ -424,6 +431,7 @@ export const updateAssetShare = async (
       publicCode,
       input.expiresAt !== undefined ? input.expiresAt : existing.expires_at,
       input.trackViews === undefined ? existing.track_views : Number(input.trackViews),
+      input.showLocation === undefined ? existing.show_location : Number(input.showLocation),
       now,
       shareId,
       workspaceId,
@@ -481,13 +489,15 @@ export const getPublicAssetShare = async (
   if (row.resource_id) {
     const resource = await getResourceRow(db, row.workspace_id, row.resource_id);
     if (!resource) return null;
-    const path = await getResourceFolderBreadcrumb(db, row.workspace_id, resource.folder_id);
+    const path = row.show_location === 1
+      ? await getResourceFolderBreadcrumb(db, row.workspace_id, resource.folder_id)
+      : [];
     return {
       row,
       resource: mapResource(resource),
       folder: null,
       path,
-      resources: [mapListItem(resource, path)],
+      resources: [mapListItem(resource)],
       folders: [],
       nextCursor: null,
     };
@@ -495,7 +505,9 @@ export const getPublicAssetShare = async (
 
   const folder = await getResourceFolderRow(db, row.workspace_id, row.folder_id!);
   if (!folder) return null;
-  const path = await getResourceFolderBreadcrumb(db, row.workspace_id, folder.id);
+  const path = row.show_location === 1
+    ? await getResourceFolderBreadcrumb(db, row.workspace_id, folder.id)
+    : [];
   const folderRows = cursor ? [] : (await db.prepare(
     `WITH RECURSIVE subtree(id) AS (
        SELECT id FROM resource_folders WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL
@@ -537,7 +549,7 @@ export const getPublicAssetShare = async (
     .all<ResourceRow>();
   const page = resourceRows.results.slice(0, limit);
   const last = page.at(-1);
-  const resources = page.map((item) => mapListItem(item, path));
+  const resources = page.map((item) => mapListItem(item));
   return {
     row: { ...row, target_name: row.target_name ?? folder.name },
     resource: null,

@@ -23,6 +23,7 @@ export type ShareManagementCandidateRow = {
   owner_text: string;
   path_text: string;
   permission_text: InternalSharePermission;
+  show_location?: number;
   created_at: string;
   expires_at: string | null;
   is_expired: number;
@@ -323,16 +324,19 @@ const outgoingAssetSource = (workspaceId: string, userId: string): SourceSql => 
       COALESCE(r.filename, f.name, '') AS title_text,
       COALESCE(NULLIF(TRIM(u.display_name), ''), u.username, '') AS owner_text,
       CASE
+        WHEN s.show_location = 0 THEN COALESCE(r.filename, f.name, '')
         WHEN pf.name IS NOT NULL AND pf.name <> '' AND COALESCE(r.filename, f.name, '') <> ''
           THEN pf.name || ' / ' || COALESCE(r.filename, f.name, '')
         ELSE COALESCE(pf.name, r.filename, f.name, '')
       END AS path_text,
       'read' AS permission_text,
+      s.show_location AS show_location,
       s.created_at AS created_at,
       s.expires_at AS expires_at,
       COALESCE(s.view_count, 0) AS view_count,
       TRIM(
-        COALESCE(r.filename, '') || ' ' || COALESCE(f.name, '') || ' ' || COALESCE(pf.name, '') || ' ' ||
+        COALESCE(r.filename, '') || ' ' || COALESCE(f.name, '') || ' ' ||
+        CASE WHEN s.show_location = 0 THEN '' ELSE COALESCE(pf.name, '') END || ' ' ||
         COALESCE(u.display_name, '') || ' ' || COALESCE(u.username, '') || ' ' ||
         COALESCE(s.token, '') || ' ' || COALESCE(s.public_code, '')
       ) AS search_text,
@@ -364,6 +368,7 @@ const outgoingAssetSource = (workspaceId: string, userId: string): SourceSql => 
       END AS path_text,
       CASE WHEN MAX(CASE WHEN s.permission = 'download' THEN 1 ELSE 0 END) = 1
         THEN 'download' ELSE 'read' END AS permission_text,
+      MAX(s.show_location) AS show_location,
       MIN(s.created_at) AS created_at,
       CASE WHEN MAX(CASE WHEN s.expires_at IS NULL THEN 1 ELSE 0 END) = 1
         THEN NULL ELSE MAX(s.expires_at) END AS expires_at,

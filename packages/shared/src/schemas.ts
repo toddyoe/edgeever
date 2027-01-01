@@ -415,6 +415,7 @@ export const AssetShareCreateSchema = z.object({
     .max(ASSET_SHARE_CODE_MAX_LENGTH)
     .default(ASSET_SHARE_CODE_DEFAULT_LENGTH),
   trackViews: z.boolean().optional().default(false),
+  showLocation: z.boolean().optional().default(false),
 }).refine(
   (input) => Boolean(input.resourceId) !== Boolean(input.folderId),
   "Exactly one of resourceId or folderId is required.",
@@ -433,13 +434,15 @@ export const AssetShareUpdateSchema = z.object({
     .optional(),
   expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
   trackViews: z.boolean().optional(),
+  showLocation: z.boolean().optional(),
 }).refine(
   (input) => input.passwordProtected !== undefined
     || input.password !== undefined
     || input.code !== undefined
     || input.codeLength !== undefined
     || input.expiresAt !== undefined
-    || input.trackViews !== undefined,
+    || input.trackViews !== undefined
+    || input.showLocation !== undefined,
   "At least one field is required.",
 );
 

@@ -144,9 +144,11 @@ export const PublicAssetSharePage = () => {
             {rootFolder ? <Folder className="mt-0.5 h-6 w-6 shrink-0 text-slate-700" /> : <File className="mt-0.5 h-6 w-6 shrink-0 text-slate-700" />}
             <div className="min-w-0">
               <h1 className="truncate text-xl font-semibold text-slate-950">{share.target.name}</h1>
-              <p className="mt-1 text-xs text-slate-500">
-                {share.target.path.map((segment) => segment.name).join(" / ")}
-              </p>
+              {share.target.path.length > 0 ? (
+                <p className="mt-1 text-xs text-slate-500">
+                  {share.target.path.map((segment) => segment.name).join(" / ")}
+                </p>
+              ) : null}
             </div>
           </div>
         </div>

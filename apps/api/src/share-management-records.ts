@@ -77,6 +77,7 @@ export type PublicAssetRow = ShareOwnerRow & {
   view_count: number;
   last_viewed_at: string | null;
   track_views: number;
+  show_location: number;
   mime_type: string | null;
   filename: string | null;
   byte_size: number | null;
@@ -405,7 +406,7 @@ export const publicAssetRecord = async (
   viewCount: row.view_count ?? 0,
   lastViewedAt: row.last_viewed_at,
   trackViews: row.track_views === 1,
-  showLocation: true,
+  showLocation: row.show_location === 1,
   resourceId: row.resource_id,
   folderId: row.folder_id,
   assetType: assetType({ folderId: row.folder_id, mimeType: row.mime_type, filename: row.filename }),

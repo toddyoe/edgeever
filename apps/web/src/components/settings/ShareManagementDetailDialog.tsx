@@ -11,6 +11,8 @@ import {
   Link2,
   LoaderCircle,
   LockKeyhole,
+  MapPin,
+  MapPinOff,
   Paperclip,
   RefreshCw,
   Trash2,
@@ -210,7 +212,7 @@ export const ShareManagementDetailDialog = ({
   const { t } = useTranslation();
   const [recipientSearch, setRecipientSearch] = useState("");
   const [trackViews, setTrackViews] = useState(false);
-  const [showLocation, setShowLocation] = useState(true);
+  const [showLocation, setShowLocation] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busyAction, setBusyAction] = useState<
     "cancel" | "download" | "transfer" | "save-address" | "reset-address" | "update-password" | "remove-password" | null
@@ -365,7 +367,7 @@ export const ShareManagementDetailDialog = ({
       if (record.kind === "note") {
         await api.updateMemoShare(record.contentId, { expiresAt, trackViews });
       } else if (record.kind === "asset") {
-        await api.updateAssetShare(record.shareId, { expiresAt, trackViews });
+        await api.updateAssetShare(record.shareId, { expiresAt, trackViews, showLocation });
       } else {
         await api.updateNotebookShare(record.contentId, { expiresAt, trackViews });
       }
@@ -586,6 +588,15 @@ export const ShareManagementDetailDialog = ({
                     trackViews={trackViews}
                     viewCount={record.viewCount}
                     lastViewedAt={record.lastViewedAt}
+                  />
+                  <div className="esm-manage-divider" />
+                  <ShareDialogSettingSwitch
+                    icon={showLocation ? <MapPin className="h-4 w-4" /> : <MapPinOff className="h-4 w-4" />}
+                    label={t("sharing.locationVisibility")}
+                    hint={t("sharing.locationVisibilityHint")}
+                    checked={showLocation}
+                    disabled={saving || busyAction !== null}
+                    onCheckedChange={setShowLocation}
                   />
                 </div>
 

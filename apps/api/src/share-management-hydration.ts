@@ -213,7 +213,7 @@ const hydrateOutgoingRecords = async (
               r.id AS resource_id, f.id AS folder_id, COALESCE(r.filename, f.name, '') AS title,
               s.created_at, s.updated_at, COALESCE(r.updated_at, f.updated_at, s.updated_at) AS content_updated_at,
               s.expires_at, s.token, s.public_code, s.password_hash, s.password_encrypted,
-              s.view_count, s.last_viewed_at, s.track_views, r.mime_type, r.filename, r.byte_size,
+              s.view_count, s.last_viewed_at, s.track_views, s.show_location, r.mime_type, r.filename, r.byte_size,
               COALESCE(r.folder_id, f.parent_id) AS folder_path_id,
               u.id AS owner_id, u.username AS owner_username, u.display_name AS owner_display_name
        FROM asset_shares s
@@ -227,8 +227,10 @@ const hydrateOutgoingRecords = async (
     : { results: [] };
   const publicPaths = await loadFolderBreadcrumbs(db, publicRows.results.map((row) => row.folder_path_id));
   for (const row of publicRows.results) {
-    const path = [...(row.folder_path_id ? publicPaths.get(row.folder_path_id)?.map((item) => item.name) ?? [] : []), row.title]
-      .filter(Boolean).join(" / ");
+    const path = row.show_location === 1
+      ? [...(row.folder_path_id ? publicPaths.get(row.folder_path_id)?.map((item) => item.name) ?? [] : []), row.title]
+        .filter(Boolean).join(" / ")
+      : row.title;
     const record = await publicAssetRecord(row, context.env, path, now);
     records.set(record.id, record);
   }
@@ -551,7 +553,17 @@ export const hydrateSectionRecords = async (
     limitTotal: MAX_ASSET_SEARCH_HITS_TOTAL,
   });
   return records.map((record) => {
-    const searchHits = dedupeAssetSearchHits(hits.get(record.id) ?? []);
+    const searchHits = dedupeAssetSearchHits(hits.get(record.id) ?? []).map((hit) => {
+      const row = rowByKey.get(record.id);
+      const revealLocation = record.method === "internal" ? record.showLocation : row?.show_location === 1;
+      if (revealLocation) return hit;
+      const separator = hit.relativePath.lastIndexOf(" / ");
+      return {
+        ...hit,
+        relativePath: separator >= 0 ? hit.relativePath.slice(separator + 3) : hit.relativePath,
+        folderPath: "",
+      };
+    });
     return {
       ...record,
       searchHits,

@@ -397,6 +397,7 @@ export const createSharingEndpoints = (transport: ReturnType<typeof createReques
       createOnly?: boolean;
       codeLength?: number;
       trackViews?: boolean;
+      showLocation?: boolean;
     }) =>
       request<{ share: AssetShare }>("/api/v1/assets/shares", {
         method: "POST",
@@ -410,6 +411,7 @@ export const createSharingEndpoints = (transport: ReturnType<typeof createReques
       codeLength?: number;
       expiresAt?: string | null;
       trackViews?: boolean;
+      showLocation?: boolean;
     }) => request<{ share: AssetShare }>(`/api/v1/assets/shares/${encodeURIComponent(shareId)}`, {
       method: "PATCH",
       body: JSON.stringify(input),

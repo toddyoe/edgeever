@@ -260,6 +260,7 @@ export type AssetShare = {
   viewCount: number;
   lastViewedAt: string | null;
   trackViews: boolean;
+  showLocation: boolean;
   createdAt: string;
   updatedAt: string;
 };
