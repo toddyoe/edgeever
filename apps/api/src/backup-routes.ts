@@ -1,5 +1,6 @@
 import { TablePropertyHistoryStore } from "./table-property-history";
 import { hydrateSharedMemoRows } from "./table-memo-storage";
+import { LEGACY_TABLE_HYDRATION_LIMIT } from "./legacy-table-limits";
 import { readBackupTableChanges, readBackupTablePage } from "./backup-table-export";
 import { ChunkedTableRestore, tableRestoreActionSchema } from "./backup-table-restore";
 import {
@@ -859,12 +860,12 @@ export const registerBackupRoutes = (
     try {
       const now = isoNow();
       await context.env.storage.db.batch([
-        context.env.storage.db.prepare(
-        `INSERT INTO resources (
+        context.env.storage.db.prepare(`INSERT INTO resources (
           id, workspace_id, folder_id, memo_id, original_memo_id, bucket_name, object_key,
           storage_config_id, kind, asset_category, mime_type, filename, name_key, byte_size,
-          sha256, width, height, revision, metadata_json, is_deleted, created_at, updated_at, deleted_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL)
+          sha256, width, height, revision, metadata_json, is_deleted, created_at, updated_at,
+          source_modified_at, deleted_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, NULL)
         ON CONFLICT(id) DO UPDATE SET
           workspace_id = excluded.workspace_id,
           folder_id = excluded.folder_id,
@@ -910,6 +911,7 @@ export const registerBackupRoutes = (
         JSON.stringify({ source: "edgeever-zip-import" }),
         metadata.createdAt,
         now,
+        metadata.sourceModifiedAt ?? null,
       ),
         context.env.storage.db.prepare("DELETE FROM memo_resource_references WHERE resource_id = ?").bind(metadata.id),
         ...memoIds.map((memoId) => context.env.storage.db.prepare(

@@ -1,9 +1,10 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Copy, FolderTree, KeyRound, Pencil, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { AlertCircle, Copy, FolderTree, KeyRound, LoaderCircle, Pencil, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import type {
   ApiToken,
+  CloudInstanceInfo,
   McpOAuthGrant,
   Notebook,
   ResourceFolderTreeItem,
@@ -29,7 +30,9 @@ import { AppConfirmDialog } from "@/components/dialogs/ConfirmDialogs";
 import { flattenAssetFolderTree } from "@/components/assets/AssetFolderTreeSelect";
 import {
   ALL_TOKEN_SCOPES,
+  buildMcpRemoteConfig,
   buildNotebookTreeRows,
+  copyTextToClipboard,
   createDefaultTokenName,
   DEFAULT_TOKEN_ACCESS_LEVEL,
   describeNotebookAccess,
@@ -39,6 +42,7 @@ import {
   emptyResourceGrantDraft,
   getStoredTokenAccessLevel,
   getTokenScopesForAccessLevel,
+  getTokenScopeLabel,
   notebookAccessToDraft,
   notebookGrantChanges,
   resourceAccessToDraft,
@@ -48,6 +52,8 @@ import {
   type TokenAccessLevel,
 } from "./settings-utils";
 import { AccessLevelPicker, McpExampleDialog } from "./McpConfigControls";
+import { formatMcpActionError } from "./mcp-error";
+import { McpFeedbackBanner } from "./McpTokenList";
 
 interface NotebookGrantEditorProps {
   notebooks: Notebook[];
@@ -579,6 +585,7 @@ interface TokenEditDialogProps {
   notebooks: Notebook[];
   resourceFolders: ResourceFolderTreeItem[];
   isSaving: boolean;
+  saveError?: string | null;
   onCancel: () => void;
   onSave: (tokenId: string, payload: {
     name: string;
@@ -591,7 +598,7 @@ interface TokenEditDialogProps {
   }) => void;
 }
 
-const TokenEditDialog = ({ token, availableScopes, notebooks, resourceFolders, isSaving, onCancel, onSave }: TokenEditDialogProps) => {
+const TokenEditDialog = ({ token, availableScopes, notebooks, resourceFolders, isSaving, saveError, onCancel, onSave }: TokenEditDialogProps) => {
   const { t } = useTranslation();
   const [name, setName] = useState(token.name);
   const [accessLevel, setAccessLevel] = useState<TokenAccessLevel>(() => {
@@ -729,10 +736,10 @@ const TokenEditDialog = ({ token, availableScopes, notebooks, resourceFolders, i
               </div>
             </div>
           ) : null}
-          {error ? (
+          {saveError ? (
             <p className="flex items-start gap-1.5 text-xs leading-5 text-rose-600" role="alert">
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span className="break-words">{error}</span>
+              <span className="break-words">{saveError}</span>
             </p>
           ) : null}
           <div className="flex justify-end gap-2">
@@ -1039,18 +1046,30 @@ export const McpConfigCard = ({
                 </span>
               </div>
             </div>
-            <TokenList
-              tokens={tokens}
-              availableScopes={availableScopes}
-              notebooksById={notebooksById}
-              resourceFoldersById={resourceFoldersById}
-              newlyCreatedTokenId={newlyCreatedTokenId}
-              newlyCreatedTokens={newlyCreatedTokens}
-              isLoading={tokensQuery.isLoading}
-              isDeleting={deleteTokenMutation.isPending}
-              onDelete={setTokenDeleteConfirmation}
-              onEdit={setTokenToEdit}
-            />
+            {tokensLoadError ? (
+              <McpFeedbackBanner
+                tone="error"
+                dataAttr="tokens-error"
+                message={tokensLoadError.message}
+                billingLink={billingLink}
+                showUpgradeLink={tokensLoadError.showUpgradeLink}
+                onRetry={() => void tokensQuery.refetch()}
+                className="rounded-lg px-3.5 py-3"
+              />
+            ) : (
+              <TokenList
+                tokens={tokens}
+                availableScopes={availableScopes}
+                notebooksById={notebooksById}
+                resourceFoldersById={resourceFoldersById}
+                newlyCreatedTokenId={newlyCreatedTokenId}
+                newlyCreatedTokens={newlyCreatedTokens}
+                isLoading={tokensQuery.isLoading}
+                isDeleting={deleteTokenMutation.isPending}
+                onDelete={setTokenDeleteConfirmation}
+                onEdit={setTokenToEdit}
+              />
+            )}
           </section>
 
           <section className="grid gap-3">
@@ -1204,6 +1223,7 @@ export const McpConfigCard = ({
           notebooks={notebooks}
           resourceFolders={resourceFolders}
           isSaving={updateMutation.isPending}
+          saveError={updateError}
           onCancel={() => {
             updateMutation.reset();
             setTokenToEdit(null);

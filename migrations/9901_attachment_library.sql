@@ -74,6 +74,7 @@ CREATE TABLE resources_next (
   is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1)),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  source_modified_at TEXT,
   deleted_at TEXT,
   FOREIGN KEY (workspace_id) REFERENCES workspaces(id)
     ON UPDATE CASCADE
@@ -91,17 +92,24 @@ CREATE TABLE resources_next (
 );
 
 WITH migrated AS (
-  SELECT
-    r.*,
-    m.workspace_id AS resource_workspace_id,
-    COALESCE(NULLIF(trim(r.filename), ''), r.id) AS base_name
-  FROM resources r
-  INNER JOIN memos m ON m.id = r.memo_id
+  SELECT x.* FROM (
+    SELECT
+      r.id, r.memo_id, r.original_memo_id, r.bucket_name, r.object_key,
+      r.storage_config_id, r.kind, r.mime_type, r.filename, r.byte_size, r.sha256,
+      r.width, r.height, r.metadata_json, r.is_deleted, r.created_at, r.updated_at, r.deleted_at,
+      template.source_modified_at,
+      m.workspace_id AS resource_workspace_id,
+      COALESCE(NULLIF(trim(r.filename), ''), r.id) AS base_name
+    FROM resources r
+    LEFT JOIN (SELECT id, source_modified_at FROM resources) template ON template.id = r.id
+    INNER JOIN memos m ON m.id = r.memo_id
+  ) x
 )
 INSERT INTO resources_next (
   id, workspace_id, folder_id, memo_id, original_memo_id, bucket_name, object_key,
   storage_config_id, kind, asset_category, mime_type, filename, name_key, byte_size,
-  sha256, width, height, revision, metadata_json, is_deleted, created_at, updated_at, deleted_at
+  sha256, width, height, revision, metadata_json, is_deleted, created_at, updated_at,
+  source_modified_at, deleted_at
 )
 SELECT
   id,
@@ -213,8 +221,10 @@ SELECT
   is_deleted,
   created_at,
   updated_at,
+  source_modified_at,
   deleted_at
 FROM migrated;
+
 DROP TABLE resources;
 ALTER TABLE resources_next RENAME TO resources;
 CREATE UNIQUE INDEX idx_resources_public_code
@@ -404,6 +414,7 @@ CREATE TABLE resource_uploads (
   part_size INTEGER NOT NULL CHECK (part_size > 0),
   part_count INTEGER NOT NULL CHECK (part_count > 0),
   restore_metadata_json TEXT,
+  source_modified_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   expires_at TEXT NOT NULL,
@@ -415,12 +426,12 @@ CREATE TABLE resource_uploads (
 INSERT INTO resource_uploads (
   id, workspace_id, memo_id, folder_id, resource_id, storage_config_id, bucket_name,
   object_key, provider_upload_id, kind, mime_type, filename, byte_size, part_size,
-  part_count, restore_metadata_json, created_at, updated_at, expires_at
+  part_count, restore_metadata_json, source_modified_at, created_at, updated_at, expires_at
 )
 SELECT
   id, workspace_id, memo_id, 'rf_root_' || workspace_id, resource_id, storage_config_id,
   bucket_name, object_key, provider_upload_id, kind, mime_type, filename, byte_size,
-  part_size, part_count, restore_metadata_json, created_at, updated_at, expires_at
+  part_size, part_count, restore_metadata_json, source_modified_at, created_at, updated_at, expires_at
 FROM resource_uploads_legacy;
 
 CREATE TABLE resource_upload_parts (

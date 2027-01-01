@@ -1,6 +1,7 @@
 import {
   classifyAssetCategory,
   isEditableTextResource,
+  readFileSourceModifiedAt,
   resolveResourceUploadMimeType,
   type ResourceListItem,
   type TiptapDoc,

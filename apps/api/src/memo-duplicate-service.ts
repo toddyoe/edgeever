@@ -269,8 +269,8 @@ export const duplicateMemoRecord = async (
         `INSERT INTO resources (
           id, workspace_id, folder_id, memo_id, bucket_name, object_key, storage_config_id,
           kind, asset_category, mime_type, filename, name_key, byte_size, sha256, width,
-          height, revision, metadata_json, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+          height, revision, metadata_json, created_at, updated_at, source_modified_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
       ).bind(
         copy.newId,
         targetWorkspaceId,

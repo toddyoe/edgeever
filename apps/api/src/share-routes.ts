@@ -1,4 +1,5 @@
 import { hydrateSharedMemo } from "./table-memo-storage";
+import { LEGACY_TABLE_HYDRATION_LIMIT } from "./legacy-table-limits";
 import { accountNoteProseFromRow, collectMemoLinkIds, generateShareAddress, isValidMemoShareSlug, MemoShareCreateSchema, MemoShareUpdateSchema, NoteBodyFontUpdateSchema, NoteProseUpdateSchema, parsePublishedNoteBodyFont, publicNoteProseFromAccount, PublicShareUnlockSchema, resolveMemoContentDoc, sanitizeNoteProseCss, type AccountNoteProse, type ManagedMemoShare, type MemoShare, type NoteProseAccountRow, type PublicMemoShare, type TiptapDoc } from "@edgeever/shared";
 import { publicNoteSharePath } from "@edgeever/shared/share-address";
 import { zValidator } from "@hono/zod-validator";

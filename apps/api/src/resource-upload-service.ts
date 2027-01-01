@@ -227,6 +227,7 @@ export const initiateResourceUpload = async (
     filename: string;
     mimeType: string;
     byteSize: number;
+    sourceModifiedAt?: string | number | null;
   },
 ) => {
   await cleanupExpiredResourceUploads(context);

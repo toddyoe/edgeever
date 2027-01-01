@@ -23,7 +23,6 @@ type TranslationPair = {
   pattern?: RegExp;
   placeholders?: string[];
   literalLength: number;
-  placeholderCount: number;
 };
 
 const mobileOnlyTranslations = new Map<string, string>([
@@ -1212,13 +1211,10 @@ const createTranslationPair = (source: string, target: string): TranslationPair 
     literalLength: literalText.length,
     pattern: isMatchableTemplate ? new RegExp(`^${patternSource}$`) : undefined,
     placeholders,
-    literalLength: source.replace(/\{\{\w+\}\}/g, "").length,
-    placeholderCount: placeholders.length,
   };
 };
 const compareTemplateTranslations = (left: TranslationPair, right: TranslationPair) =>
   right.literalLength - left.literalLength
-  || left.placeholderCount - right.placeholderCount
   || right.source.length - left.source.length;
 const zhStrings = flattenStrings(zhCN);
 const zhTWStrings = flattenStrings(zhTW);

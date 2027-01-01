@@ -23,6 +23,7 @@ import {
   listNotebookInternalShares,
   listSharedWithMeMemos,
   listSharedWithMeNotebooks,
+  querySharedWithMeMemoTable,
   revokeMemoInternalShare,
   revokeNotebookInternalShare,
 } from "./internal-share-service";

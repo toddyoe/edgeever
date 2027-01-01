@@ -101,6 +101,10 @@ export type PublicMemoShare = {
   title: string | null;
   contentJson: TiptapDoc;
   contentMarkdown: string;
+  sharedTableRevision?: number | null;
+  /** True when full records were omitted or the legacy table row cap was reached. */
+  tableRecordCount?: number;
+  tableTruncated?: boolean;
   tags: string[];
   updatedAt: string;
   memoShareTokens: Record<string, string>;

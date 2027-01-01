@@ -13,7 +13,7 @@ import type {
 import { assertLocalMemoSnapshot } from "./local-memo-guard";
 import { localizeDefaultMemoTemplate } from "@edgeever/shared/memo-template-seeds";
 import { getBrowserTimeZone, markdownToDoc, renderTemplateTitle, type MemoDetail, type MemoRevision, type MemoTemplate, type Notebook, type Resource, type ResourceListItem, type ResourceStorageSummary, type TagSummary, type TiptapDoc } from "@edgeever/shared";
-import { api, type ResourceUploadProgressOptions } from "@/lib/api";
+import { api, type ResourceMetadataResponse, type ResourceUploadProgressOptions } from "@/lib/api";
 import {
   combineResourceSummaries,
   emitResourcesRefreshed,
@@ -101,6 +101,7 @@ export type EdgeEverRepository = {
   uploadFolderResource(folderId: string, file: File, options?: ResourceUploadProgressOptions): Promise<{ resource: Resource }>;
   readResource(resourceId: string): Promise<Blob>;
   getResource(resourceId: string): Promise<{ resource: Resource }>;
+  getResourceMetadata(resourceId: string): Promise<ResourceMetadataResponse>;
   updateResource(resourceId: string, file: File, expectedContentHash: string): Promise<{ resource: Resource }>;
   listResources(): Promise<{ resources: ResourceListItem[]; summary: ResourceStorageSummary; nextCursor: string | null }>;
   listResourceFolderTree(): Promise<{ folders: ResourceFolderTreeItem[] }>;
@@ -580,6 +581,7 @@ export const createWebRepository = (scope: string): EdgeEverRepository => {
     if (isOffline()) throw new Error("Attachment preview requires a connection.");
     return api.getResource(resourceId);
   },
+  getResourceMetadata: (resourceId) => api.getResourceMetadata(resourceId),
   listAssetFolderSearchHits: async (folderId, options) => {
     if (isOffline()) throw new Error("Attachment search requires a connection.");
     return api.listAssetFolderSearchHits(folderId, options);

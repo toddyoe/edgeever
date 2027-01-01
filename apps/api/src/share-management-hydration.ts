@@ -553,17 +553,7 @@ export const hydrateSectionRecords = async (
     limitTotal: MAX_ASSET_SEARCH_HITS_TOTAL,
   });
   return records.map((record) => {
-    const searchHits = dedupeAssetSearchHits(hits.get(record.id) ?? []).map((hit) => {
-      const row = rowByKey.get(record.id);
-      const revealLocation = record.method === "internal" ? record.showLocation : row?.show_location === 1;
-      if (revealLocation) return hit;
-      const separator = hit.relativePath.lastIndexOf(" / ");
-      return {
-        ...hit,
-        relativePath: separator >= 0 ? hit.relativePath.slice(separator + 3) : hit.relativePath,
-        folderPath: "",
-      };
-    });
+    const searchHits = dedupeAssetSearchHits(hits.get(record.id) ?? []);
     return {
       ...record,
       searchHits,

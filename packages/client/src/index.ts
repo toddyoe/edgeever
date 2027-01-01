@@ -121,6 +121,7 @@ export type {
 export { MAX_SINGLE_REQUEST_UPLOAD_BYTES } from "./resource-transfer";
 export type {
   MultipartResourceUploadSource,
+  ResourceMetadataResponse,
   ResourceResponse,
   ResourceUploadProgressOptions,
   ResourceUploadResponse,

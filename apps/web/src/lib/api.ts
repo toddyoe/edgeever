@@ -3,10 +3,11 @@ import {
   createEdgeEverClient,
   MAX_SINGLE_REQUEST_UPLOAD_BYTES,
   type EdgeEverClientRequestContext,
+  type ResourceMetadataResponse,
   type ResourceUploadProgressOptions,
 } from "@edgeever/client";
 export { MAX_SINGLE_REQUEST_UPLOAD_BYTES };
-export type { ResourceUploadProgressOptions };
+export type { ResourceMetadataResponse, ResourceUploadProgressOptions };
 import type { AuthSession } from "@edgeever/shared";
 import { normalizeInstanceUrl } from "@edgeever/shared/public-demo";
 import {
